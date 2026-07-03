@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CloudOps MCP - 全自动配置向导</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>CloudOps MCP</h1>
+      <p class="subtitle">全自动配置向导 - 扫码登录后一切自动完成</p>
+    </header>
+
+    <!-- 守护进程状态 -->
+    <div id="daemon-status" class="status-bar checking">
+      <span class="status-icon">...</span>
+      <span class="status-text">检查 Kimi WebBridge 守护进程...</span>
+    </div>
+
+    <!-- 主界面 -->
+    <div id="main-panel">
+
+      <!-- 平台选择 -->
+      <div class="section">
+        <h2>选择要配置的云平台</h2>
+        <p class="section-desc">点击下方按钮开始全自动配置，浏览器会自动打开云控制台，你只需扫码登录</p>
+
+        <div class="platform-buttons">
+          <button id="btn-aliyun" class="btn-platform aliyun" onclick="startAutoConfig('aliyun')">
+            <span class="platform-icon">aliyun</span>
+            <span class="platform-name">阿里云全自动配置</span>
+            <span class="platform-desc">自动获取 ECS 实例 + AccessKey</span>
+          </button>
+
+          <button id="btn-tencent" class="btn-platform tencent" onclick="startAutoConfig('tencent')">
+            <span class="platform-icon">tencent</span>
+            <span class="platform-name">腾讯云全自动配置</span>
+            <span class="platform-desc">自动获取 CVM 实例 + API密钥</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 进度面板 -->
+      <div id="progress-panel" class="section" style="display:none;">
+        <h2>自动化进度</h2>
+        <div class="progress-steps">
+          <div id="step-1" class="progress-step">
+            <span class="step-icon">1</span>
+            <span class="step-label">打开云控制台</span>
+            <span class="step-status">等待中</span>
+          </div>
+          <div id="step-2" class="progress-step">
+            <span class="step-icon">2</span>
+            <span class="step-label">扫码登录</span>
+            <span class="step-status">等待中</span>
+          </div>
+          <div id="step-3" class="progress-step">
+            <span class="step-icon">3</span>
+            <span class="step-label">读取服务器实例</span>
+            <span class="step-status">等待中</span>
+          </div>
+          <div id="step-4" class="progress-step">
+            <span class="step-icon">4</span>
+            <span class="step-label">获取 AccessKey</span>
+            <span class="step-status">等待中</span>
+          </div>
+          <div id="step-5" class="progress-step">
+            <span class="step-icon">5</span>
+            <span class="step-label">填写配置</span>
+            <span class="step-status">等待中</span>
+          </div>
+        </div>
+
+        <!-- 登录等待提示 -->
+        <div id="login-wait" class="login-wait" style="display:none;">
+          <div class="login-alert">
+            <span class="login-icon">scan</span>
+            <p><strong>请在浏览器中扫码登录</strong></p>
+            <p class="login-hint">浏览器已自动打开云控制台登录页面<br>扫码/输入密码登录后，点击下方按钮继续</p>
+            <button class="btn-primary" onclick="checkLoginAndContinue()">我已登录，继续</button>
+          </div>
+        </div>
+
+        <!-- 执行日志 -->
+        <div id="log-area" class="log-area"></div>
+      </div>
+
+      <!-- 配置预览 -->
+      <div id="config-preview" class="section" style="display:none;">
+        <h2>配置预览</h2>
+        <p class="section-desc">自动获取的信息已填入，所有字段均可手动修改。未获取到的请直接手动填写。</p>
+
+        <!-- SSH 服务器列表 -->
+        <div class="config-block">
+          <div class="config-block-header">
+            <h3>SSH 服务器 <span id="server-count" class="badge">0</span></h3>
+            <button class="btn-sm btn-add" onclick="addServerRow()">+ 添加服务器</button>
+          </div>
+          <div id="server-list" class="server-list"></div>
+          <div id="server-empty-hint" class="empty-hint" style="display:none;">
+            未自动获取到服务器实例，请点击"添加服务器"手动填写，或点击下方"重新获取"重试
+          </div>
+        </div>
+
+        <!-- 阿里云 AK -->
+        <div id="aliyun-config" class="config-block" style="display:none;">
+          <div class="config-block-header">
+            <h3>阿里云 AccessKey</h3>
+            <button class="btn-sm btn-retry" onclick="retryGetAK('aliyun')">重新获取</button>
+          </div>
+          <div class="config-row">
+            <label>AccessKeyId:</label>
+            <input type="text" id="aliyun-ak" placeholder="LTAI... 自动获取或手动粘贴">
+          </div>
+          <div class="config-row">
+            <label>AccessKeySecret:</label>
+            <input type="text" id="aliyun-sk" placeholder="自动获取或手动粘贴">
+          </div>
+          <div class="config-row">
+            <label>Region:</label>
+            <select id="aliyun-region">
+              <option value="cn-hangzhou">cn-hangzhou</option>
+              <option value="cn-shanghai">cn-shanghai</option>
+              <option value="cn-beijing">cn-beijing</option>
+              <option value="cn-shenzhen">cn-shenzhen</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 腾讯云 AK -->
+        <div id="tencent-config" class="config-block" style="display:none;">
+          <div class="config-block-header">
+            <h3>腾讯云 API密钥</h3>
+            <button class="btn-sm btn-retry" onclick="retryGetAK('tencent')">重新获取</button>
+          </div>
+          <div class="config-row">
+            <label>SecretId:</label>
+            <input type="text" id="tencent-id" placeholder="AKID... 自动获取或手动粘贴">
+          </div>
+          <div class="config-row">
+            <label>SecretKey:</label>
+            <input type="text" id="tencent-key" placeholder="自动获取或手动粘贴">
+          </div>
+          <div class="config-row">
+            <label>Region:</label>
+            <select id="tencent-region">
+              <option value="ap-guangzhou">ap-guangzhou</option>
+              <option value="ap-shanghai">ap-shanghai</option>
+              <option value="ap-beijing">ap-beijing</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 手动补充提示 -->
+        <div id="manual-hint" class="manual-hint" style="display:none;">
+          <p>部分信息未能自动获取（已在上方标注），请手动填写后生成配置。所有输入框均可直接编辑。</p>
+        </div>
+
+        <!-- 生成按钮 -->
+        <div class="action-buttons">
+          <button class="btn-primary btn-large" onclick="generateConfig()">生成 .env 配置文件</button>
+          <button class="btn-secondary" onclick="location.reload()">重新配置</button>
+        </div>
+      </div>
+
+      <!-- 完成提示 -->
+      <div id="done-panel" class="section" style="display:none;">
+        <div class="success-box">
+          <span class="success-icon">OK</span>
+          <div>
+            <p><strong>配置文件已生成！</strong></p>
+            <p>路径: <code id="env-path"></code></p>
+            <p>WorkBuddy MCP 配置已自动更新</p>
+          </div>
+        </div>
+        <div class="next-steps">
+          <h3>下一步</h3>
+          <ol>
+            <li>重启 WorkBuddy 让 MCP 配置生效</li>
+            <li>在 WorkBuddy 中测试 cloud-ops 工具</li>
+            <li>如有 SSH 密钥问题，检查 ~/.ssh/id_rsa 是否存在</li>
+          </ol>
+        </div>
+      </div>
+
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

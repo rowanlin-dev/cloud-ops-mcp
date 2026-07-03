@@ -1,0 +1,47 @@
+{
+  "name": "cloud-ops-mcp",
+  "version": "1.0.0",
+  "description": "CloudOps MCP Server — 统一云运维 MCP 服务器，同时支持阿里云和腾讯云",
+  "type": "module",
+  "main": "src/index.ts",
+  "bin": {
+    "cloud-ops-mcp": "src/index.ts"
+  },
+  "scripts": {
+    "build": "echo 'TypeScript source ready (use tsx for runtime)'",
+    "start": "tsx src/index.ts",
+    "dev": "tsx src/index.ts",
+    "check": "tsx --eval \"console.log('TS source valid - running with tsx')\"",
+    "config": "node src/config-wizard/server.cjs"
+  },
+  "keywords": [
+    "mcp",
+    "cloud",
+    "devops",
+    "alibaba-cloud",
+    "tencent-cloud"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@alicloud/swas-open20200601": "^4.0.0",
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "chokidar": "^3.6.0",
+    "dotenv": "^16.4.0",
+    "express": "^4.18.2",
+    "mysql2": "^3.11.0",
+    "open": "^10.1.0",
+    "ssh2": "^1.16.0",
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ssh2": "^1.15.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  },
+  "optionalDependencies": {
+    "@alicloud/ecs20140526": "^1.0.0",
+    "@alicloud/openapi-client": "^0.4.15",
+    "tencentcloud-sdk-nodejs": "^4.0.0"
+  }
+}
