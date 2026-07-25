@@ -12,7 +12,7 @@
     "start": "tsx src/index.ts",
     "dev": "tsx src/index.ts",
     "check": "tsx --eval \"console.log('TS source valid - running with tsx')\"",
-    "config": "node src/config-wizard/server.cjs"
+    "config": "node src/config-wizard/start.cjs"
   },
   "keywords": [
     "mcp",
@@ -26,6 +26,7 @@
     "@alicloud/swas-open20200601": "^4.0.0",
     "@modelcontextprotocol/sdk": "^1.0.0",
     "chokidar": "^3.6.0",
+    "cos-nodejs-sdk-v5": "^2.14.0",
     "dotenv": "^16.4.0",
     "express": "^4.18.2",
     "mysql2": "^3.11.0",
@@ -42,6 +43,8 @@
   "optionalDependencies": {
     "@alicloud/ecs20140526": "^1.0.0",
     "@alicloud/openapi-client": "^0.4.15",
-    "tencentcloud-sdk-nodejs": "^4.0.0"
+    "tencentcloud-sdk-nodejs": "^4.0.0",
+    "tencentcloud-sdk-nodejs-dnspod": "^4.0.0",
+    "tencentcloud-sdk-nodejs-cdn": "^4.0.0"
   }
 }

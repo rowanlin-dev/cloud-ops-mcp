@@ -19,6 +19,8 @@ import { registerDeployTools } from "./tools/deploy.js";
 import { registerDatabaseTools } from "./tools/database.js";
 import { registerFileTools } from "./tools/file.js";
 import { registerCloudTools } from "./tools/cloud.js";
+import { registerDnsCdnTools } from "./tools/dnscdn.js";
+import { registerCosTools } from "./tools/cos.js";
 import { getSshServers, getDatabases, getAliyunConfig, getTencentConfig } from "./config.js";
 import { closeAllConnections } from "./clients/ssh.js";
 import { logger } from "./utils/logger.js";
@@ -47,14 +49,18 @@ registerFileTools(server);
 registerDeployTools(server);
 registerDatabaseTools(server);
 registerCloudTools(server);
+registerDnsCdnTools(server);
+registerCosTools(server);
 
 // === 工具统计 ===
 const toolCount =
-  3 + // server tools (exec, info, list)
+  4 + // server tools (exec, info, list, add)
   2 + // deploy tools (project, status)
   3 + // db tools (query, list_databases, list_tables)
   4 + // file tools (list, read, write, search)
-  2;  // cloud tools (list_instances, instance_info)
+  2 +  // cloud tools (list_instances, instance_info)
+  6 +  // dnscdn tools (dns_list_domains, dns_list_records, dns_create_record, dns_delete_record, cdn_list_domains, cdn_refresh)
+  4;    // cos tools (cos_get_bucket_acl, cos_get_bucket_policy, cos_set_bucket_private, cos_check_public_read)
 
 logger.info(`Total tools registered: ${toolCount}`);
 

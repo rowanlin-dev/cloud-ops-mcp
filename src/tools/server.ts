@@ -7,7 +7,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { sshExec, sshGetSystemInfo } from "../clients/ssh.js";
-import { getSshServers } from "../config.js";
+import { getSshServers, addSshServer } from "../config.js";
 import { logger } from "../utils/logger.js";
 import type { ToolResult } from "../types.js";
 
@@ -152,6 +152,58 @@ export function registerServerTools(server: McpServer): void {
         const message = err instanceof Error ? err.message : String(err);
         return {
           content: [{ type: "text", text: `## 获取服务器列表失败\n\n${message}` }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  // === server_add: 运行时注册 SSH 服务器（写入 .env + 更新缓存，无需重启）===
+  server.tool(
+    "server_add",
+    "运行时注册一个新的 SSH 服务器：写入 .env 并更新内存缓存，无需重启连接器即可被 server_exec 使用",
+    {
+      name: z.string().describe("服务器名称（唯一标识），如 Tencent-LH"),
+      host: z.string().describe("服务器公网 IP 或域名"),
+      port: z.number().optional().default(22).describe("SSH 端口，默认 22"),
+      username: z.string().describe("登录用户名，如 root 或 ubuntu"),
+      privateKey: z.string().optional().describe("私钥本地绝对路径，如 C:/Users/xxx/.ssh/id_ed25519"),
+      password: z.string().optional().describe("密码（与 privateKey 二选一）"),
+    },
+    async ({ name, host, port, username, privateKey, password }): Promise<ToolResult> => {
+      try {
+        const result = addSshServer({
+          name,
+          host,
+          port: port ?? 22,
+          username,
+          privateKey,
+          password,
+        });
+        if (!result.success) {
+          return {
+            content: [{ type: "text", text: `## 添加服务器失败\n\n${result.message}` }],
+            isError: true,
+          };
+        }
+        const table = result.servers
+          .map(
+            (s) =>
+              `| \`${s.name}\` | ${s.host}:${s.port} | ${s.username} | ${s.privateKey ? "密钥" : s.password ? "密码" : "未配置"} |`
+          )
+          .join("\n");
+        return {
+          content: [
+            {
+              type: "text",
+              text: `## 服务器已添加 ✅\n\n${result.message}\n\n| 名称 | 地址 | 用户 | 认证 |\n|------|------|------|------|\n${table}`,
+            },
+          ],
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+          content: [{ type: "text", text: `## 添加服务器失败\n\n**错误**: ${message}` }],
           isError: true,
         };
       }

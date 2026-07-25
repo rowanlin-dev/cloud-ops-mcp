@@ -9,9 +9,6 @@ dist/
 .env.local
 .env.*.local
 
-# SSH 密钥（绝不提交）
-keys/
-
 # 本地工作文件
 overview.md
 *.log

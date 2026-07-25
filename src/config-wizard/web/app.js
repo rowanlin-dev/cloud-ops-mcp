@@ -5,30 +5,108 @@ let configData = {
   aliyunServers: [],
   tencentServers: [],
   aliyun: null,
-  tencent: null
+  tencent: null,
+  databases: [],
+  deploy: { method: 'git-pull', buildCommand: 'npm install && npm run build', restartCommand: 'pm2 restart app' }
 };
+
+// ─── 守护进程状态渲染 + 一键启动 ──────────────────────────────────────────────
+function updateDaemonStatus(el, data) {
+  const icon = el.querySelector('.status-icon');
+  const text = el.querySelector('.status-text');
+  const action = el.querySelector('.status-action');
+  if (data.state === 'ready') {
+    el.className = 'status-bar ok';
+    icon.textContent = 'OK';
+    text.textContent = 'Kimi WebBridge 守护进程已就绪';
+    if (action) action.innerHTML = '';
+  } else if (data.state === 'daemon_down') {
+    el.className = 'status-bar error';
+    icon.textContent = '!';
+    text.textContent = 'Kimi WebBridge 守护进程未启动（点击右侧按钮自动启动）';
+    if (action) action.innerHTML = '<button id="btn-start-webbridge" class="btn-start-daemon" onclick="startWebbridge()">立即启动</button>';
+  } else { // ext_off
+    el.className = 'status-bar warn';
+    icon.textContent = '!';
+    text.textContent = '守护进程已运行，但浏览器扩展未连接（请确认 Chrome 中 Kimi WebBridge 扩展已启用）';
+    if (action) action.innerHTML = '';
+  }
+}
+
+async function startWebbridge() {
+  const btn = document.getElementById('btn-start-webbridge');
+  const statusEl = document.getElementById('daemon-status');
+  if (btn) { btn.disabled = true; btn.textContent = '启动中...'; }
+  try {
+    await fetch('/api/start-webbridge', { method: 'POST' });
+    // 轮询状态直到就绪/扩展未连/超时
+    for (let i = 0; i < 12; i++) {
+      await new Promise(r => setTimeout(r, 500));
+      const s = await (await fetch('/api/daemon-status')).json();
+      if (s.state === 'ready' || s.state === 'ext_off') {
+        updateDaemonStatus(statusEl, s);
+        return;
+      }
+    }
+    const s2 = await (await fetch('/api/daemon-status')).json();
+    updateDaemonStatus(statusEl, s2);
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = '立即启动'; }
+    alert('启动失败: ' + e.message);
+  }
+}
 
 // ─── 页面加载时检查守护进程 ──────────────────────────────────────────────────
 (async function init() {
+  const statusEl = document.getElementById('daemon-status');
   try {
     const res = await fetch('/api/daemon-status');
     const data = await res.json();
-    const statusEl = document.getElementById('daemon-status');
-    if (data.ok) {
-      statusEl.className = 'status-bar ok';
-      statusEl.querySelector('.status-icon').textContent = 'OK';
-      statusEl.querySelector('.status-text').textContent = 'Kimi WebBridge 守护进程已就绪';
-    } else {
-      statusEl.className = 'status-bar error';
-      statusEl.querySelector('.status-icon').textContent = '!';
-      statusEl.querySelector('.status-text').textContent = 'Kimi WebBridge 守护进程未启动 - 请运行: kimi-webbridge.exe start';
-    }
+    updateDaemonStatus(statusEl, data);
+    // 自愈轮询：每 5s 重新检查，自动从“未启动/扩展未连”恢复为就绪
+    setInterval(async () => {
+      try {
+        const s = await (await fetch('/api/daemon-status')).json();
+        updateDaemonStatus(statusEl, s);
+      } catch (_) {}
+    }, 5000);
   } catch (e) {
-    const statusEl = document.getElementById('daemon-status');
     statusEl.className = 'status-bar error';
     statusEl.querySelector('.status-icon').textContent = '!';
     statusEl.querySelector('.status-text').textContent = '配置向导后端未响应 - 请运行: npm run config';
   }
+
+  // 回填已保存配置（get-config），让手动修改模式开箱即用
+  try {
+    const r2 = await fetch('/api/get-config');
+    const cfg = await r2.json();
+    if (cfg.sshServers && cfg.sshServers.length) {
+      cfg.sshServers.forEach((s, i) => addServerRowToList(s, i));
+      document.getElementById('server-count').textContent = cfg.sshServers.length;
+      document.getElementById('server-empty-hint').style.display = 'none';
+    }
+    if (cfg.databases && cfg.databases.length) {
+      cfg.databases.forEach((d, i) => addDbRowToList(d, i));
+    }
+    if (cfg.aliyun) {
+      document.getElementById('aliyun-config').style.display = 'block';
+      document.getElementById('aliyun-ak').value = cfg.aliyun.accessKeyId || '';
+      document.getElementById('aliyun-sk').value = cfg.aliyun.accessKeySecret || '';
+      document.getElementById('aliyun-region').value = cfg.aliyun.region || 'cn-hangzhou';
+    }
+    if (cfg.tencent) {
+      document.getElementById('tencent-config').style.display = 'block';
+      document.getElementById('tencent-id').value = cfg.tencent.secretId || '';
+      document.getElementById('tencent-key').value = cfg.tencent.secretKey || '';
+      document.getElementById('tencent-region').value = cfg.tencent.region || 'ap-guangzhou';
+    }
+    if (cfg.deploy) {
+      document.getElementById('deploy-method').value = cfg.deploy.method || 'git-pull';
+      document.getElementById('deploy-build').value = cfg.deploy.buildCommand || '';
+      document.getElementById('deploy-restart').value = cfg.deploy.restartCommand || '';
+    }
+    log('已载入已保存的配置，可直接修改后点击「保存配置」', 'info');
+  } catch (e) { /* .env 可能不存在，忽略 */ }
 })();
 
 // ─── 日志输出 ────────────────────────────────────────────────────────────────
@@ -55,7 +133,9 @@ function setStep(stepNum, status, detail) {
 // ─── 启动全自动配置 ──────────────────────────────────────────────────────────
 async function startAutoConfig(platform) {
   currentPlatform = platform;
-  configData = { aliyunServers: [], tencentServers: [], aliyun: null, tencent: null };
+  // 仅重置当前平台的数据，保留另一平台已配置的内容（修复：先配阿里云再配腾讯云会互相覆盖）
+  configData[platform + 'Servers'] = [];
+  configData[platform] = null;
 
   // 显示进度面板
   document.getElementById('progress-panel').style.display = 'block';
@@ -96,8 +176,13 @@ async function startAutoConfig(platform) {
 
     // 需要守护进程
     if (data.needDaemon) {
-      log('Kimi WebBridge 守护进程未启动！请运行: kimi-webbridge.exe start', 'error');
+      log('Kimi WebBridge 守护进程未启动！可点击顶部「立即启动」按钮自动拉起', 'error');
       setStep(1, 'error', '守护进程未启动');
+      // 重新渲染状态条，确保显示“立即启动”按钮
+      try {
+        const s = await (await fetch('/api/daemon-status')).json();
+        updateDaemonStatus(document.getElementById('daemon-status'), s);
+      } catch (_) {}
       document.getElementById('btn-aliyun').disabled = false;
       document.getElementById('btn-tencent').disabled = false;
       return;
@@ -160,14 +245,36 @@ async function checkLoginAndContinue() {
 
 // ─── 处理自动配置结果 ────────────────────────────────────────────────────────
 function processResult(data) {
+  if (data.success && data.alreadyConfigured) {
+    // 幂等：.env 已有 AK，向导默认保留，不重复获取；不触碰表单（init 已回填现有值，避免误清空 Secret）
+    log('检测到现有阿里云 AccessKey（' + (data.maskedId || '') + '），已保留现有配置，未重复获取', 'success');
+    setStep(4, 'done', '已保留现有');
+    if (data.akNote) log(data.akNote, 'warn');
+    setStep(5, 'done');
+    document.getElementById('btn-aliyun').disabled = false;
+    document.getElementById('btn-tencent').disabled = false;
+    return;
+  }
+
   if (data.success) {
     log('自动配置流程完成！', 'success');
 
     // SSH 服务器
     if (data.sshServers && data.sshServers.length > 0) {
       setStep(3, 'done', `${data.sshServers.length} 台服务器`);
-      log(`发现 ${data.sshServers.length} 台服务器实例`, 'success');
-      data.sshServers.forEach(s => log(`  - ${s.name}: ${s.host}`));
+      // 分类统计 ECS / SWAS
+      const ecsCount = data.sshServers.filter(s => s.type === 'ecs').length;
+      const swasCount = data.sshServers.filter(s => s.type === 'swas').length;
+      const otherCount = data.sshServers.length - ecsCount - swasCount;
+      let summary = `发现 ${data.sshServers.length} 台服务器实例`;
+      if (ecsCount > 0) summary += ` (ECS: ${ecsCount}`;
+      if (swasCount > 0) summary += `${ecsCount > 0 ? ', ' : '('}SWAS: ${swasCount}`;
+      if (ecsCount > 0 || swasCount > 0) summary += ')';
+      log(summary, 'success');
+      data.sshServers.forEach(s => {
+        const tag = s.type === 'swas' ? '[SWAS]' : s.type === 'ecs' ? '[ECS]' : '';
+        log(`  - ${tag} ${s.name}: ${s.host}`);
+      });
     } else {
       setStep(3, 'error', '未找到实例');
       log('未能自动读取服务器实例，可手动添加或重新获取', 'warn');
@@ -184,7 +291,8 @@ function processResult(data) {
       } else {
         log('未能自动获取阿里云 AK，请手动填写或重新获取', 'warn');
       }
-      if (data.akNote) log(data.akNote, 'warn');
+      const note = (data.ramReason ? data.ramReason + '；' : '') + (data.akNote || '');
+      if (note) log(note, 'warn');
     } else if (data.platform === 'tencent' && data.tencent) {
       setStep(4, data.tencent.secretId ? 'done' : 'error');
       if (data.tencent.secretId) {
@@ -242,18 +350,18 @@ function processResult(data) {
 function showConfigPreview() {
   document.getElementById('config-preview').style.display = 'block';
 
+  // 服务器列表：追加去重（不清空，保留 init 回填的手动行）
   const allServers = [...configData.aliyunServers, ...configData.tencentServers];
-  document.getElementById('server-count').textContent = allServers.length;
-
-  // 服务器列表
-  const listEl = document.getElementById('server-list');
-  listEl.innerHTML = '';
-  allServers.forEach((s, i) => {
-    addServerRowToList(s, i);
+  const existingNames = new Set(Array.from(document.querySelectorAll('.server-item .s-name')).map(i => i.value));
+  allServers.forEach(s => {
+    if (s.name && !existingNames.has(s.name)) {
+      addServerRowToList(s, document.querySelectorAll('.server-item').length);
+      existingNames.add(s.name);
+    }
   });
-
-  // 如果没有服务器，显示空提示
-  document.getElementById('server-empty-hint').style.display = allServers.length === 0 ? 'block' : 'none';
+  const items = document.querySelectorAll('.server-item');
+  document.getElementById('server-count').textContent = items.length;
+  document.getElementById('server-empty-hint').style.display = items.length === 0 ? 'block' : 'none';
 
   // 阿里云
   if (configData.aliyun) {
@@ -287,21 +395,40 @@ function addServerRowToList(server, index) {
   const div = document.createElement('div');
   div.className = 'server-item';
   div.dataset.index = index;
+  const auth = server.authMethod || (server.password ? 'password' : 'privateKey');
   div.innerHTML = `
-    <input type="text" value="${server.name || ''}" placeholder="服务器名称" oninput="updateServerFromDOM()">
-    <input type="text" value="${server.host || ''}" placeholder="IP地址" oninput="updateServerFromDOM()">
-    <input type="text" value="${server.username || 'root'}" placeholder="用户名" style="width:80px;" oninput="updateServerFromDOM()">
-    <input type="text" value="${server.privateKey || '~/.ssh/id_rsa'}" placeholder="密钥路径" style="width:180px;" oninput="updateServerFromDOM()">
+    <input type="text" value="${server.name || ''}" placeholder="名称" class="s-name" oninput="updateServerFromDOM()">
+    <input type="text" value="${server.host || ''}" placeholder="IP/主机" class="s-host" oninput="updateServerFromDOM()">
+    <input type="text" value="${server.username || 'root'}" placeholder="用户" class="s-user" style="width:64px" oninput="updateServerFromDOM()">
+    <input type="text" value="${server.port || 22}" placeholder="端口" class="s-port" style="width:48px" oninput="updateServerFromDOM()">
+    <select class="s-auth" onchange="onAuthChange(this);updateServerFromDOM()">
+      <option value="privateKey" ${auth === 'privateKey' ? 'selected' : ''}>密钥</option>
+      <option value="password" ${auth === 'password' ? 'selected' : ''}>密码</option>
+    </select>
+    <input type="text" value="${server.privateKey || '~/.ssh/id_rsa'}" placeholder="私钥路径" class="s-key" style="width:150px" oninput="updateServerFromDOM()">
+    <input type="password" value="${server.password || ''}" placeholder="登录密码" class="s-pwd" style="width:104px" oninput="updateServerFromDOM()">
+    <input type="password" value="${server.passphrase || ''}" placeholder="密钥口令" class="s-pp" style="width:84px" oninput="updateServerFromDOM()">
     <button class="btn-sm btn-remove" onclick="removeServerRow(this)">删除</button>
   `;
   listEl.appendChild(div);
+}
+
+// 切换认证方式时的视觉提示（保存时按 s-auth 实际值取）
+function onAuthChange(sel) {
+  const item = sel.closest('.server-item');
+  if (!item) return;
+  if (sel.value === 'password') {
+    item.querySelector('.s-pwd').style.borderColor = '#e0a800';
+  } else {
+    item.querySelector('.s-pwd').style.borderColor = '';
+  }
 }
 
 // ─── 手动添加服务器行 ────────────────────────────────────────────────────────
 function addServerRow() {
   const listEl = document.getElementById('server-list');
   const newIndex = listEl.children.length;
-  addServerRowToList({ name: '', host: '', username: 'root', privateKey: '~/.ssh/id_rsa' }, newIndex);
+  addServerRowToList({ name: '', host: '', username: 'root', port: 22, privateKey: '~/.ssh/id_rsa', password: '', passphrase: '' }, newIndex);
 
   // 更新计数
   document.getElementById('server-count').textContent = listEl.children.length;
@@ -327,19 +454,26 @@ function removeServerRow(btn) {
 }
 
 // ─── 从 DOM 更新服务器数据 ───────────────────────────────────────────────────
-function updateServerFromDOM() {
+function collectServersFromDOM() {
   const items = document.querySelectorAll('.server-item');
   const allServers = [];
   items.forEach(item => {
-    const inputs = item.querySelectorAll('input');
     allServers.push({
-      name: inputs[0] ? inputs[0].value : '',
-      host: inputs[1] ? inputs[1].value : '',
-      username: inputs[2] ? inputs[2].value : 'root',
-      privateKey: inputs[3] ? inputs[3].value : '~/.ssh/id_rsa',
-      port: 22
+      name: item.querySelector('.s-name').value,
+      host: item.querySelector('.s-host').value,
+      username: item.querySelector('.s-user').value || 'root',
+      port: parseInt(item.querySelector('.s-port').value, 10) || 22,
+      authMethod: item.querySelector('.s-auth').value,
+      privateKey: item.querySelector('.s-key').value || '~/.ssh/id_rsa',
+      password: item.querySelector('.s-pwd').value || '',
+      passphrase: item.querySelector('.s-pp').value || ''
     });
   });
+  return allServers;
+}
+
+function updateServerFromDOM() {
+  const allServers = collectServersFromDOM();
 
   // 更新计数
   document.getElementById('server-count').textContent = allServers.length;
@@ -347,9 +481,73 @@ function updateServerFromDOM() {
 
   // 检查是否有缺失项
   let hasMissing = allServers.length === 0;
-  if (configData.aliyun && !document.getElementById('aliyun-ak').value) hasMissing = true;
-  if (configData.aliyun && !document.getElementById('aliyun-sk').value) hasMissing = true;
+  if (document.getElementById('aliyun-config').style.display !== 'none' && !document.getElementById('aliyun-ak').value) hasMissing = true;
+  if (document.getElementById('tencent-config').style.display !== 'none' && !document.getElementById('tencent-id').value) hasMissing = true;
   document.getElementById('manual-hint').style.display = hasMissing ? 'block' : 'none';
+}
+
+// ─── 数据库组（可选，纯手填）────────────────────────────────────────────────
+function addDbRow() {
+  const listEl = document.getElementById('db-list');
+  addDbRowToList({ name: '', host: '127.0.0.1', port: 3306, user: 'root', password: '', database: '', sshServer: '' }, listEl.children.length);
+  document.getElementById('db-empty-hint').style.display = 'none';
+}
+
+function addDbRowToList(db, index) {
+  const listEl = document.getElementById('db-list');
+  const div = document.createElement('div');
+  div.className = 'db-item';
+  div.dataset.index = index;
+  const serverOpts = collectServerNames();
+  const optsHtml = ['<option value="">（无/直连）</option>']
+    .concat(serverOpts.map(n => `<option value="${n}" ${db.sshServer === n ? 'selected' : ''}>${n}</option>`))
+    .join('');
+  div.innerHTML = `
+    <input type="text" value="${db.name || ''}" placeholder="库名" class="d-name" oninput="updateDbFromDOM()">
+    <input type="text" value="${db.host || ''}" placeholder="主机" class="d-host" oninput="updateDbFromDOM()">
+    <input type="text" value="${db.port || 3306}" placeholder="端口" class="d-port" style="width:48px" oninput="updateDbFromDOM()">
+    <input type="text" value="${db.user || ''}" placeholder="用户" class="d-user" style="width:64px" oninput="updateDbFromDOM()">
+    <input type="password" value="${db.password || ''}" placeholder="密码" class="d-pwd" style="width:96px" oninput="updateDbFromDOM()">
+    <input type="text" value="${db.database || ''}" placeholder="库(可选)" class="d-db" style="width:80px" oninput="updateDbFromDOM()">
+    <select class="d-ssh" onchange="updateDbFromDOM()">${optsHtml}</select>
+    <button class="btn-sm btn-remove" onclick="removeDbRow(this)">删除</button>
+  `;
+  listEl.appendChild(div);
+}
+
+function collectServerNames() {
+  return Array.from(document.querySelectorAll('.server-item .s-name')).map(i => i.value).filter(Boolean);
+}
+
+function removeDbRow(btn) {
+  btn.parentElement.remove();
+  updateDbFromDOM();
+}
+
+function updateDbFromDOM() {
+  const items = document.querySelectorAll('.db-item');
+  document.getElementById('db-count').textContent = items.length;
+  document.getElementById('db-empty-hint').style.display = items.length > 0 ? 'none' : 'block';
+}
+
+function collectDatabases() {
+  const items = document.querySelectorAll('.db-item');
+  const arr = [];
+  items.forEach(it => {
+    const name = it.querySelector('.d-name').value.trim();
+    const host = it.querySelector('.d-host').value.trim();
+    if (!name && !host) return;
+    arr.push({
+      name: name || 'db',
+      host: host || '127.0.0.1',
+      port: parseInt(it.querySelector('.d-port').value, 10) || 3306,
+      user: it.querySelector('.d-user').value || 'root',
+      password: it.querySelector('.d-pwd').value || '',
+      database: it.querySelector('.d-db').value || '',
+      sshServer: it.querySelector('.d-ssh').value || ''
+    });
+  });
+  return arr;
 }
 
 // ─── 重新获取 AK ─────────────────────────────────────────────────────────────
@@ -383,66 +581,55 @@ async function retryGetAK(platform) {
   }
 }
 
-// ─── 生成配置文件 ────────────────────────────────────────────────────────────
+// ─── 保存配置（全字段：SSH/数据库/云平台/部署）──────────────────────────────
 async function generateConfig() {
-  log('正在生成配置文件...');
+  log('正在保存配置...');
 
-  // 从输入框读取最新值
-  if (configData.aliyun) {
-    configData.aliyun.accessKeyId = document.getElementById('aliyun-ak').value.trim();
-    configData.aliyun.accessKeySecret = document.getElementById('aliyun-sk').value.trim();
-    configData.aliyun.region = document.getElementById('aliyun-region').value;
-  }
-  if (configData.tencent) {
-    configData.tencent.secretId = document.getElementById('tencent-id').value.trim();
-    configData.tencent.secretKey = document.getElementById('tencent-key').value.trim();
-    configData.tencent.region = document.getElementById('tencent-region').value;
-  }
+  const allServers = collectServersFromDOM().filter(s => s.host.trim());
+  const databases = collectDatabases();
 
-  // 从 DOM 读取服务器列表
-  const items = document.querySelectorAll('.server-item');
-  const allServers = [];
-  items.forEach(item => {
-    const inputs = item.querySelectorAll('input');
-    if (inputs[1] && inputs[1].value.trim()) {
-      allServers.push({
-        name: (inputs[0] ? inputs[0].value : '') || 'server',
-        host: inputs[1].value.trim(),
-        username: (inputs[2] ? inputs[2].value : 'root') || 'root',
-        privateKey: (inputs[3] ? inputs[3].value : '~/.ssh/id_rsa') || '~/.ssh/id_rsa',
-        port: 22
-      });
-    }
-  });
+  const aliyunAK = document.getElementById('aliyun-ak').value.trim();
+  const aliyun = aliyunAK ? {
+    accessKeyId: aliyunAK,
+    accessKeySecret: document.getElementById('aliyun-sk').value.trim(),
+    region: document.getElementById('aliyun-region').value
+  } : null;
 
-  // 简单分配：如果当前是阿里云，归 aliyunServers；腾讯云归 tencentServers
-  if (currentPlatform === 'aliyun') {
-    configData.aliyunServers = allServers;
-  } else {
-    configData.tencentServers = allServers;
-  }
+  const tencentId = document.getElementById('tencent-id').value.trim();
+  const tencent = tencentId ? {
+    secretId: tencentId,
+    secretKey: document.getElementById('tencent-key').value.trim(),
+    region: document.getElementById('tencent-region').value
+  } : null;
 
-  // 校验
-  if (allServers.length === 0 && !configData.aliyun && !configData.tencent) {
-    log('没有任何配置信息，请至少添加一个服务器或填写密钥', 'error');
+  const deploy = {
+    method: document.getElementById('deploy-method').value || 'git-pull',
+    buildCommand: document.getElementById('deploy-build').value || 'npm install && npm run build',
+    restartCommand: document.getElementById('deploy-restart').value || 'pm2 restart app'
+  };
+
+  if (allServers.length === 0) {
+    log('请至少添加一台 SSH 服务器（名称与 IP 必填）', 'error');
     return;
   }
 
+  const payload = { sshServers: allServers, databases, aliyun, tencent, deploy };
+
   try {
-    const res = await fetch('/api/generate-config', {
+    const res = await fetch('/api/save-config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(configData)
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
 
     if (data.success) {
-      log('配置文件生成成功！', 'success');
+      log('配置已保存！', 'success');
       document.getElementById('config-preview').style.display = 'none';
       document.getElementById('done-panel').style.display = 'block';
       document.getElementById('env-path').textContent = data.path;
     } else {
-      log('生成失败: ' + data.error, 'error');
+      log('保存失败: ' + data.error, 'error');
     }
   } catch (e) {
     log('请求失败: ' + e.message, 'error');

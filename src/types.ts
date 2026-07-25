@@ -82,8 +82,8 @@ export interface CloudInstance {
   memory: number;
   region: string;
   provider: "aliyun" | "tencent";
-  /** 产品类型: ecs(阿里云ECS), swas(阿里云轻量应用服务器), cvm(腾讯云CVM) */
-  product?: "ecs" | "swas" | "cvm";
+  /** 产品类型: ecs(阿里云ECS), swas(阿里云轻量应用服务器), cvm(腾讯云CVM), lighthouse(腾讯云轻量应用服务器) */
+  product?: "ecs" | "swas" | "cvm" | "lighthouse";
   /** 到期时间 (ISO 字符串) */
   expiredTime?: string;
 }

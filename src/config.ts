@@ -1,5 +1,5 @@
 import * as dotenv from "dotenv";
-import { readFileSync } from "fs";
+import { readFileSync, writeFileSync } from "fs";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
 
@@ -124,4 +124,35 @@ export function clearConfigCache(): void {
   _cachedDatabases = null;
   _cachedAliyun = null;
   _cachedTencent = null;
+}
+
+/**
+ * 运行时注册 SSH 服务器：
+ * 写入 .env（持久化）并更新内存缓存（_cachedSshServers），
+ * 无需重启连接器即可被 server_exec 等工具立即使用。
+ */
+export function addSshServer(server: SshServerConfig): {
+  success: boolean;
+  message: string;
+  servers: SshServerConfig[];
+} {
+  const current = getSshServers();
+  if (current.some((s) => s.name === server.name)) {
+    return { success: false, message: `服务器名称 "${server.name}" 已存在`, servers: current };
+  }
+  const updated = [...current, server];
+  try {
+    const envPath = resolve(__dirname, "..", ".env");
+    const content = readFileSync(envPath, "utf-8");
+    const newLine = `SSH_SERVERS=${JSON.stringify(updated)}`;
+    const newContent = /^SSH_SERVERS=.*$/m.test(content)
+      ? content.replace(/^SSH_SERVERS=.*$/m, newLine)
+      : content.trimEnd() + `\nSSH_SERVERS=${JSON.stringify(updated)}\n`;
+    writeFileSync(envPath, newContent, "utf-8");
+    _cachedSshServers = updated; // 更新内存缓存，立即可用
+    return { success: true, message: `已添加服务器 "${server.name}" 并写入 .env`, servers: updated };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return { success: false, message: `写入 .env 失败: ${message}`, servers: current };
+  }
 }

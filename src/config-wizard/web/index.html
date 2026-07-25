@@ -10,13 +10,14 @@
   <div class="container">
     <header>
       <h1>CloudOps MCP</h1>
-      <p class="subtitle">全自动配置向导 - 扫码登录后一切自动完成</p>
+      <p class="subtitle">可视化配置向导 - 自动获取或手动填写，所有字段皆可编辑</p>
     </header>
 
     <!-- 守护进程状态 -->
     <div id="daemon-status" class="status-bar checking">
       <span class="status-icon">...</span>
       <span class="status-text">检查 Kimi WebBridge 守护进程...</span>
+      <span class="status-action"></span>
     </div>
 
     <!-- 主界面 -->
@@ -31,7 +32,7 @@
           <button id="btn-aliyun" class="btn-platform aliyun" onclick="startAutoConfig('aliyun')">
             <span class="platform-icon">aliyun</span>
             <span class="platform-name">阿里云全自动配置</span>
-            <span class="platform-desc">自动获取 ECS 实例 + AccessKey</span>
+            <span class="platform-desc">自动获取 ECS + SWAS 轻量服务器 + AccessKey</span>
           </button>
 
           <button id="btn-tencent" class="btn-platform tencent" onclick="startAutoConfig('tencent')">
@@ -104,6 +105,43 @@
           </div>
         </div>
 
+        <!-- 数据库（可选） -->
+        <div class="config-block">
+          <div class="config-block-header">
+            <h3>数据库（可选） <span id="db-count" class="badge">0</span></h3>
+            <button class="btn-sm btn-add" onclick="addDbRow()">+ 添加数据库</button>
+          </div>
+          <p class="block-desc">MySQL，可经 SSH 隧道连接（sshServer 选已配置服务器）。纯手填，无需浏览器自动化。</p>
+          <div id="db-list" class="db-list"></div>
+          <div id="db-empty-hint" class="empty-hint" style="display:none;">
+            暂无数据库，可点击"添加数据库"手动填写
+          </div>
+        </div>
+
+        <!-- 部署默认（可选） -->
+        <div class="config-block">
+          <div class="config-block-header">
+            <h3>部署默认（可选）</h3>
+          </div>
+          <p class="block-desc">保存后供 deploy_project 工具作为默认值使用。</p>
+          <div class="config-row">
+            <label>方式:</label>
+            <select id="deploy-method">
+              <option value="git-pull">git-pull（SSH 拉取最新代码）</option>
+              <option value="upload">upload（上传构建产物）</option>
+              <option value="docker">docker（容器部署）</option>
+            </select>
+          </div>
+          <div class="config-row">
+            <label>构建命令:</label>
+            <input type="text" id="deploy-build" placeholder="npm install && npm run build">
+          </div>
+          <div class="config-row">
+            <label>重启命令:</label>
+            <input type="text" id="deploy-restart" placeholder="pm2 restart app">
+          </div>
+        </div>
+
         <!-- 阿里云 AK -->
         <div id="aliyun-config" class="config-block" style="display:none;">
           <div class="config-block-header">
@@ -125,6 +163,8 @@
               <option value="cn-shanghai">cn-shanghai</option>
               <option value="cn-beijing">cn-beijing</option>
               <option value="cn-shenzhen">cn-shenzhen</option>
+              <option value="cn-guangzhou">cn-guangzhou</option>
+              <option value="cn-hongkong">cn-hongkong</option>
             </select>
           </div>
         </div>
@@ -160,7 +200,7 @@
 
         <!-- 生成按钮 -->
         <div class="action-buttons">
-          <button class="btn-primary btn-large" onclick="generateConfig()">生成 .env 配置文件</button>
+          <button class="btn-primary btn-large" onclick="generateConfig()">保存配置</button>
           <button class="btn-secondary" onclick="location.reload()">重新配置</button>
         </div>
       </div>
@@ -170,17 +210,16 @@
         <div class="success-box">
           <span class="success-icon">OK</span>
           <div>
-            <p><strong>配置文件已生成！</strong></p>
+            <p><strong>配置已保存！</strong></p>
             <p>路径: <code id="env-path"></code></p>
-            <p>WorkBuddy MCP 配置已自动更新</p>
           </div>
         </div>
         <div class="next-steps">
           <h3>下一步</h3>
           <ol>
-            <li>重启 WorkBuddy 让 MCP 配置生效</li>
-            <li>在 WorkBuddy 中测试 cloud-ops 工具</li>
-            <li>如有 SSH 密钥问题，检查 ~/.ssh/id_rsa 是否存在</li>
+            <li>若向导未自动注册 MCP（未设置 CLOUD_OPS_MCP_CONFIG_PATH），请按 README「注册到 MCP 客户端」手动添加片段并重启你的 MCP 客户端</li>
+            <li>测试 cloud-ops 工具（如 server_exec / cloud_list_instances）</li>
+            <li>SSH 密钥认证请确保私钥存在（如 ~/.ssh/id_rsa 或你填写的路径）</li>
           </ol>
         </div>
       </div>

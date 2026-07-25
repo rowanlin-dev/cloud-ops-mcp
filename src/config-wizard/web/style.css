@@ -46,6 +46,21 @@ header h1 {
 .status-bar.checking { background: #fff8e1; color: #f57c00; }
 .status-bar.ok { background: #e8f5e9; color: #2e7d32; }
 .status-bar.error { background: #ffebee; color: #c62828; }
+.status-bar.warn { background: #fff8e1; color: #8a6d00; border: 1px solid #ffd54f; }
+
+.status-action { margin-left: auto; }
+.btn-start-daemon {
+  padding: 5px 16px;
+  border: none;
+  border-radius: 6px;
+  background: #1a73e8;
+  color: #fff;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+.btn-start-daemon:hover { background: #1557b0; }
+.btn-start-daemon:disabled { background: #9aa0a6; cursor: default; }
 
 .status-icon {
   font-weight: bold;
@@ -312,11 +327,17 @@ header h1 {
 
 .server-item {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
+  background: white;
+  border: 1px solid #e3e6ea;
+  border-radius: 6px;
+  padding: 8px;
 }
 
-.server-item input {
+.server-item input,
+.server-item select {
   padding: 6px 10px;
   border: 1px solid #ddd;
   border-radius: 4px;
@@ -325,14 +346,18 @@ header h1 {
   color: #333;
 }
 
-.server-item input:focus {
+.server-item input:focus,
+.server-item select:focus {
   border-color: #3498db;
   outline: none;
   box-shadow: 0 0 0 2px rgba(52,152,219,0.15);
 }
 
-.server-item input:first-child { flex: 1; }
-.server-item input:nth-child(2) { flex: 1.2; }
+.server-item .s-name { flex: 1 1 100px; min-width: 90px; }
+.server-item .s-host { flex: 1 1 150px; min-width: 130px; }
+.server-item .s-user,
+.server-item .s-port,
+.server-item .s-auth { flex: 0 0 auto; }
 
 /* 空提示 */
 .empty-hint {
@@ -494,3 +519,50 @@ header h1 {
 .next-steps li {
   margin-bottom: 6px;
 }
+
+/* 数据库组 */
+.block-desc {
+  color: #888;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.db-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.db-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  background: white;
+  border: 1px solid #e3e6ea;
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.db-item input,
+.db-item select {
+  padding: 6px 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 13px;
+  background: white;
+  color: #333;
+}
+
+.db-item input:focus,
+.db-item select:focus {
+  border-color: #3498db;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(52,152,219,0.15);
+}
+
+.db-item .d-name { flex: 1 1 80px; min-width: 70px; }
+.db-item .d-host { flex: 1 1 120px; min-width: 100px; }
+.db-item .d-user,
+.db-item .d-port,
+.db-item .d-ssh { flex: 0 0 auto; }

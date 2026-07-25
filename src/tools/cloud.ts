@@ -36,7 +36,7 @@ export function registerCloudTools(server: McpServer): void {
   // === cloud_list_instances: 列出云实例 ===
   server.tool(
     "cloud_list_instances",
-    "列出阿里云实例（ECS + 轻量应用服务器 SWAS）和/或腾讯云 CVM 实例。SWAS 会自动扫描多个区域查找实例",
+    "列出阿里云实例（ECS + 轻量应用服务器 SWAS）和/或腾讯云实例（CVM 云服务器 + Lighthouse 轻量应用服务器）。SWAS 会自动扫描多个区域查找实例",
     {
       provider: z
         .enum(["aliyun", "tencent", "all"])
@@ -105,26 +105,50 @@ export function registerCloudTools(server: McpServer): void {
         if (provider === "tencent" || provider === "all") {
           const tencentCfg = getTencentConfig();
           if (tencentCfg) {
+            const tencentSections: string[] = [];
+
+            // --- CVM (云服务器) ---
             try {
               const { listCvmInstances } = await import("../clients/tencent.js");
               const instances = await listCvmInstances();
-
               if (instances.length === 0) {
-                results.push(
-                  `### 腾讯云 CVM\n\n区域 (${tencentCfg.region}) 没有实例。`
+                tencentSections.push(
+                  `#### CVM (云服务器)\n\n区域 (${tencentCfg.region}) 没有实例。`
                 );
               } else {
-                results.push(
-                  `### 腾讯云 CVM (${instances.length} 台, ${tencentCfg.region})\n\n${renderInstanceTable(instances)}`
+                tencentSections.push(
+                  `#### CVM (云服务器) (${instances.length} 台, ${tencentCfg.region})\n\n${renderInstanceTable(instances)}`
                 );
               }
             } catch (err) {
-              const msg = err instanceof Error ? err.message : String(err);
-              results.push(`### 腾讯云 CVM\n\n查询失败: ${msg}`);
+              tencentSections.push(
+                `#### CVM (云服务器)\n\n查询失败: ${err instanceof Error ? err.message : String(err)}`
+              );
             }
+
+            // --- Lighthouse (轻量应用服务器) ---
+            try {
+              const { listLighthouseInstances } = await import("../clients/tencent.js");
+              const instances = await listLighthouseInstances();
+              if (instances.length === 0) {
+                tencentSections.push(
+                  `#### 轻量应用服务器 (Lighthouse)\n\n没有实例。`
+                );
+              } else {
+                tencentSections.push(
+                  `#### 轻量应用服务器 (Lighthouse) (${instances.length} 台)\n\n${renderInstanceTable(instances)}`
+                );
+              }
+            } catch (err) {
+              tencentSections.push(
+                `#### 轻量应用服务器 (Lighthouse)\n\n查询失败: ${err instanceof Error ? err.message : String(err)}`
+              );
+            }
+
+            results.push(`### 腾讯云\n\n${tencentSections.join("\n\n")}`);
           } else {
             results.push(
-              "### 腾讯云 CVM\n\n未配置凭证。请在 .env 中设置 `TENCENT_CLOUD_SECRET_ID` 和 `TENCENT_CLOUD_SECRET_KEY`"
+              "### 腾讯云\n\n未配置凭证。请在 .env 中设置 `TENCENT_CLOUD_SECRET_ID` 和 `TENCENT_CLOUD_SECRET_KEY`"
             );
           }
         }
@@ -145,7 +169,7 @@ export function registerCloudTools(server: McpServer): void {
   // === cloud_instance_info: 获取实例详情 ===
   server.tool(
     "cloud_instance_info",
-    "获取指定云实例的详细信息。阿里云支持 ECS 和轻量应用服务器(SWAS)，会自动识别实例类型",
+    "获取指定云实例的详细信息。阿里云自动识别 ECS/轻量应用服务器(SWAS)；腾讯云自动识别 CVM/轻量应用服务器(Lighthouse)",
     {
       provider: z
         .enum(["aliyun", "tencent"])
@@ -214,12 +238,33 @@ export function registerCloudTools(server: McpServer): void {
             ],
           };
         } else {
-          const { getCvmInstance } = await import("../clients/tencent.js");
-          const ins = await getCvmInstance(instanceId);
+          // 先尝试 CVM
+          let ins: CloudInstance | null = null;
+          try {
+            const { getCvmInstance } = await import("../clients/tencent.js");
+            ins = await getCvmInstance(instanceId);
+          } catch (err) {
+            logger.info(`CVM lookup failed, trying Lighthouse: ${err instanceof Error ? err.message : err}`);
+          }
+
+          let productType = "CVM";
+          if (!ins) {
+            try {
+              const { getLighthouseInstance } = await import("../clients/tencent.js");
+              ins = await getLighthouseInstance(instanceId);
+              if (ins) productType = "轻量应用服务器 (Lighthouse)";
+            } catch (err) {
+              logger.info(`Lighthouse lookup also failed: ${err instanceof Error ? err.message : err}`);
+            }
+          }
+
           if (!ins) {
             return {
               content: [
-                { type: "text", text: `## 实例未找到\n\n腾讯云 CVM 实例 \`${instanceId}\` 不存在` },
+                {
+                  type: "text",
+                  text: `## 实例未找到\n\n腾讯云实例 \`${instanceId}\` 不存在（已搜索 CVM 和 Lighthouse）`,
+                },
               ],
               isError: true,
             };
@@ -230,7 +275,7 @@ export function registerCloudTools(server: McpServer): void {
               {
                 type: "text",
                 text: [
-                  `## 腾讯云 CVM 实例详情`,
+                  `## 腾讯云 ${productType} 实例详情`,
                   ``,
                   `| 属性 | 值 |`,
                   `|------|----|`,
@@ -243,7 +288,8 @@ export function registerCloudTools(server: McpServer): void {
                   `| CPU | ${ins.cpu} 核 |`,
                   `| 内存 | ${ins.memory} GB |`,
                   `| 区域 | ${ins.region} |`,
-                ].join("\n"),
+                  ins.expiredTime ? `| 到期时间 | ${ins.expiredTime.substring(0, 10)} |` : "",
+                ].filter(Boolean).join("\n"),
               },
             ],
           };
