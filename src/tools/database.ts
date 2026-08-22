@@ -86,7 +86,7 @@ async function executeMySql(
 /**
  * 注册所有数据库工具
  */
-export function registerDatabaseTools(server: McpServer): void {
+export function registerDatabaseTools(server: McpServer): number {
   // === db_query: 执行 SQL 查询 ===
   server.tool(
     "db_query",
@@ -249,4 +249,6 @@ export function registerDatabaseTools(server: McpServer): void {
       }
     }
   );
+
+  return 3;
 }

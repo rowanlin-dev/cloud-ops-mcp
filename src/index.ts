@@ -44,23 +44,15 @@ logger.info(`Alibaba Cloud: ${aliCfg ? `configured (${aliCfg.region})` : "not co
 logger.info(`Tencent Cloud: ${tcCfg ? `configured (${tcCfg.region})` : "not configured"}`);
 
 // === 注册所有工具模块 ===
-registerServerTools(server);
-registerFileTools(server);
-registerDeployTools(server);
-registerDatabaseTools(server);
-registerCloudTools(server);
-registerDnsCdnTools(server);
-registerCosTools(server);
-
-// === 工具统计 ===
+// 各 register 函数返回本模块注册的工具数量，动态求和避免硬编码漂移
 const toolCount =
-  4 + // server tools (exec, info, list, add)
-  2 + // deploy tools (project, status)
-  3 + // db tools (query, list_databases, list_tables)
-  4 + // file tools (list, read, write, search)
-  2 +  // cloud tools (list_instances, instance_info)
-  6 +  // dnscdn tools (dns_list_domains, dns_list_records, dns_create_record, dns_delete_record, cdn_list_domains, cdn_refresh)
-  4;    // cos tools (cos_get_bucket_acl, cos_get_bucket_policy, cos_set_bucket_private, cos_check_public_read)
+  registerServerTools(server) +
+  registerFileTools(server) +
+  registerDeployTools(server) +
+  registerDatabaseTools(server) +
+  registerCloudTools(server) +
+  registerDnsCdnTools(server) +
+  registerCosTools(server);
 
 logger.info(`Total tools registered: ${toolCount}`);
 

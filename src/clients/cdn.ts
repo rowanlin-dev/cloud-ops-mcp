@@ -103,9 +103,37 @@ export interface CdnRefreshResult {
 }
 
 /**
+ * 校验刷新目标输入，返回错误信息；合法返回 null。
+ * - type=url：每个目标必须 http(s):// 开头（腾讯云要求完整 URL）
+ * - type=path：每个路径必须以 `/` 结尾（目录刷新格式，如 https://example.com/path/）；
+ *   不带尾斜杠腾讯云会按 URL 校验失败或行为不符，这是历史踩坑点
+ */
+export function validateRefreshTargets(urls: string[], type: "url" | "path"): string | null {
+  if (!Array.isArray(urls) || urls.length === 0) {
+    return "urls 不能为空";
+  }
+  for (const u of urls) {
+    if (typeof u !== "string" || u.trim() === "") {
+      return "urls 中存在空值";
+    }
+    const trimmed = u.trim();
+    if (type === "url") {
+      if (!/^https?:\/\//i.test(trimmed)) {
+        return `URL 必须以 http(s):// 开头: ${trimmed}`;
+      }
+    } else {
+      if (!/^https?:\/\//i.test(trimmed) || !trimmed.endsWith("/")) {
+        return `目录刷新路径必须以 http(s):// 开头并以 / 结尾: ${trimmed}`;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * 刷新 CDN 缓存
  * type=url 使用 PurgeUrlsCache 刷新指定 URL
- * type=path 使用 PurgePathCache 刷新指定目录
+ * type=path 使用 PurgePathCache 刷新指定目录（每个路径须以 / 结尾）
  */
 export async function refresh(
   urls: string[],
@@ -115,6 +143,11 @@ export async function refresh(
     PurgeUrlsCache(params: unknown): Promise<{ TaskId: string }>;
     PurgePathCache(params: unknown): Promise<{ TaskId: string }>;
   };
+
+  const invalid = validateRefreshTargets(urls, type);
+  if (invalid) {
+    throw new Error(`刷新目标校验失败: ${invalid}`);
+  }
 
   try {
     if (type === "url") {
@@ -129,3 +162,54 @@ export async function refresh(
     throw new Error(`Failed to refresh CDN (${type}): ${e.message}`);
   }
 }
+
+/** CDN 刷新任务条目 */
+export interface CdnPurgeTask {
+  taskId: string;
+  url: string;
+  status: string;
+  purgeType: string;
+  flushType: string;
+  createTime: string;
+}
+
+/**
+ * 查询 CDN 刷新任务状态（DescribePurgeTasks）
+ * @param taskId 刷新任务 ID（由 cdn_refresh 返回），为空则返回最近记录
+ * @param limit 最多返回条数，默认 10
+ */
+export async function taskStatus(
+  taskId?: string,
+  limit = 10
+): Promise<CdnPurgeTask[]> {
+  const client = (await initCdnClient()) as {
+    DescribePurgeTasks(params: unknown): Promise<{
+      PurgeLogs?: Array<{
+        TaskId?: string;
+        Url?: string;
+        Status?: string;
+        PurgeType?: string;
+        FlushType?: string;
+        CreateTime?: string;
+      }>;
+    }>;
+  };
+
+  try {
+    const params: Record<string, unknown> = { Offset: 0, Limit: limit };
+    if (taskId) params.TaskId = taskId;
+    const response = await client.DescribePurgeTasks(params);
+    return (response.PurgeLogs || []).map((t) => ({
+      taskId: t.TaskId || "",
+      url: t.Url || "",
+      status: t.Status || "",
+      purgeType: t.PurgeType || "",
+      flushType: t.FlushType || "",
+      createTime: t.CreateTime || "",
+    }));
+  } catch (err) {
+    const e = err as TcError;
+    throw new Error(`Failed to query CDN purge tasks: ${e.message}`);
+  }
+}
+

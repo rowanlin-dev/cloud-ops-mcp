@@ -10,19 +10,8 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { getTencentConfig } from "../config.js";
 import { logger } from "../utils/logger.js";
+import { notConfigured } from "../utils/msg.js";
 import type { ToolResult } from "../types.js";
-
-/** 未配置腾讯云凭证时的统一提示 */
-function notConfigured(): ToolResult {
-  return {
-    content: [
-      {
-        type: "text",
-        text: "未配置腾讯云凭证。请在 .env 中设置 `TENCENT_CLOUD_SECRET_ID` 和 `TENCENT_CLOUD_SECRET_KEY`",
-      },
-    ],
-  };
-}
 
 /** 将解析记录列表渲染为 Markdown 表格 */
 function renderRecordTable(records: Array<{
@@ -64,7 +53,7 @@ function renderCdnTable(domains: Array<{
 /**
  * 注册 DNSPod 与 CDN 管理工具
  */
-export function registerDnsCdnTools(server: McpServer): void {
+export function registerDnsCdnTools(server: McpServer): number {
   // === dns_list_domains: 列出托管域名 ===
   server.tool(
     "dns_list_domains",
@@ -284,14 +273,14 @@ export function registerDnsCdnTools(server: McpServer): void {
   // === cdn_refresh: 刷新/预热 CDN 缓存 ===
   server.tool(
     "cdn_refresh",
-    "刷新或预热腾讯云 CDN 缓存。type=url 刷新指定 URL，type=path 刷新指定目录",
+    "刷新或预热腾讯云 CDN 缓存。type=url 刷新指定 URL；type=path 刷新指定目录（每个路径必须以 / 结尾，否则校验失败）",
     {
       urls: z
         .array(z.string())
-        .describe("要刷新的 URL 或目录路径列表，例如 [\"https://example.com/a.css\"]"),
+        .describe("要刷新的 URL 或目录路径列表，例如 [\"https://example.com/a.css\"] 或 [\"https://example.com/path/\"]"),
       type: z
         .enum(["url", "path"])
-        .describe("刷新类型: url(刷新指定 URL) 或 path(刷新指定目录)"),
+        .describe("刷新类型: url(刷新指定 URL) 或 path(刷新指定目录，路径须以 / 结尾)"),
     },
     async ({ urls, type }): Promise<ToolResult> => {
       try {
@@ -315,6 +304,8 @@ export function registerDnsCdnTools(server: McpServer): void {
                 `| 类型 | ${type} |`,
                 `| 数量 | ${urls.length} |`,
                 `| 任务ID | \`${res.taskId}\` |`,
+                ``,
+                `> 刷新任务在边缘节点异步执行（通常 1~2 分钟内生效）。可用 \`cdn_task_status\` 查询任务进度。`,
               ].join("\n"),
             },
           ],
@@ -328,4 +319,70 @@ export function registerDnsCdnTools(server: McpServer): void {
       }
     }
   );
+
+  // === cdn_task_status: 查询 CDN 刷新任务状态 ===
+  server.tool(
+    "cdn_task_status",
+    "查询腾讯云 CDN 刷新任务的状态（fail 失败 / done 成功 / process 进行中）。可按任务ID查询，也可查询最近记录",
+    {
+      taskId: z
+        .string()
+        .optional()
+        .describe("刷新任务 ID（cdn_refresh 返回）。留空则返回最近的刷新记录"),
+      limit: z
+        .number()
+        .optional()
+        .default(10)
+        .describe("最多返回条数，默认 10"),
+    },
+    async ({ taskId, limit }): Promise<ToolResult> => {
+      try {
+        const cfg = getTencentConfig();
+        if (!cfg) return notConfigured();
+
+        logger.info(`cdn_task_status: taskId=${taskId || "(最近记录)"} limit=${limit}`);
+
+        const { taskStatus } = await import("../clients/cdn.js");
+        const tasks = await taskStatus(taskId, limit);
+
+        if (tasks.length === 0) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `## CDN 刷新任务状态\n\n${taskId ? `任务 \`${taskId}\` 无记录` : "最近无刷新记录"}。`,
+              },
+            ],
+          };
+        }
+
+        const statusIcon: Record<string, string> = {
+          done: "✅ done",
+          process: "⏳ process",
+          fail: "❌ fail",
+        };
+        const table =
+          "| 任务ID | 目标 | 状态 | 类型 | 方式 | 提交时间 |\n" +
+          "|--------|------|------|------|------|----------|\n" +
+          tasks
+            .map((t) => {
+              const target = t.url.length > 60 ? t.url.slice(0, 57) + "..." : t.url;
+              return `| \`${t.taskId}\` | ${target} | ${statusIcon[t.status] || t.status} | ${t.purgeType} | ${t.flushType || "-"} | ${t.createTime} |`;
+            })
+            .join("\n");
+
+        return {
+          content: [{ type: "text", text: `## CDN 刷新任务状态 (${tasks.length})\n\n${table}` }],
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+          content: [{ type: "text", text: `## 查询 CDN 刷新任务失败\n\n${message}` }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  return 7;
 }

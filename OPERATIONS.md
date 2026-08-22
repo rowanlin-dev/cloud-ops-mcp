@@ -88,7 +88,8 @@
 ### P6 CDN 缓存刷新（自动）
 - 【目标】清掉边缘节点旧缓存，让新内容立即生效。
 - 【流程】`cdn_refresh(urls=["https://<YOUR_DOMAIN>/","https://<YOUR_DOMAIN>/index.html"], type="url")` 或 `type="path"` 刷整站目录。
-- 【坑】纯工具化，无需进控制台；每日有免费配额，勿滥用。
+- 【坑】纯工具化，无需进控制台；每日有免费配额，勿滥用。**type=path 时每个路径必须以 `/` 结尾**（如 `https://<YOUR_DOMAIN>/assets/`），否则校验失败。
+- 【进度查询（v1.0.0+）】刷新是异步任务：`cdn_task_status(taskId="<任务ID>")` 查状态（`done` 成功 / `process` 进行中 / `fail` 失败），留空 `taskId` 返回最近记录。刷新后建议轮询到 `done` 再验证，替代「等 60 秒盲查 CDN」。
 
 ### P7 配置向导创建 RAM/CAM 子用户（自动，推荐）
 - 【目标】避免把主账号密钥写进 `.env`。向导检测到云厂商「建议使用 RAM/子账号」确认弹窗时，自动建专用子用户 `cloud-ops-mcp`、生成 AccessKey、并尽力附加最小权限策略。
@@ -97,6 +98,11 @@
 - 【最小权限】阿里云 `AliyunECSReadOnlyAccess` / `AliyunSWASReadOnlyAccess` / `AliyunCDNFullAccess` / `AliyunDNSFullAccess`；腾讯云 `QcloudCVMReadOnlyAccess` / `QcloudLighthouseReadOnlyAccess` / `QcloudCDNFullAccess` / `QcloudDNSPodFullAccess`。**禁用** `AdministratorAccess` / `QcloudAdministrator` 全管理员。
 - 【坑】浏览器控制台 UI 会变，所有弹窗检测信号做成可配置列表；一旦识别失败立即降级为 `MANUAL_STEPS.md` 手动步骤，绝不把「点过弹窗」当成功。
 
+### P8 自定义脚本部署（自动，v1.0.0 新增）
+- 【目标】用现成的部署脚本（如「备份 → 停服 → 换包 → 删解压目录 → 启服 → 健康检查」）完成部署，而不是硬套 git-pull/docker 模板。
+- 【流程】`deploy_project(server="<SERVER_NAME>", projectPath="/data/www/myapp", method="script", scriptCommand="bash /tmp/deploy_backend.sh")`——在 projectPath 目录下执行该命令，脚本退出码非 0 即判定部署失败（脚本执行超时 5 分钟，默认跳过 build/restart 步骤）。
+- 【坑】脚本需**自行具备幂等与回滚**能力（连接器不代管）；若脚本需要 sudo，确保服务器已配置 NOPASSWD（见 P3）。
+
 ---
 
 ## 四、连接器能力清单（基于本次经验）
@@ -104,10 +110,25 @@
 ### 已具备（2026-07-24 起）
 - ✅ 腾讯云 **Lighthouse（轻量应用服务器）** 实例查询：`cloud_list_instances tencent` 与 `cloud_instance_info` 现已覆盖 CVM + Lighthouse（此前只支持 CVM，且因 import 产品分包名错误导致整段腾讯云查询报 "Cannot find module"；已改为复用整包 `tencentcloud-sdk-nodejs` 的 `cvm`/`lighthouse` 命名空间修复）。
 - ✅ SSH 服务器运行时注册：`server_add`（写 .env + 热更新缓存，无需重启连接器）。
-- ✅ 腾讯云 CDN 缓存刷新：`cdn_refresh`（自动化，免控制台）。
+- ✅ 腾讯云 CDN 缓存刷新：`cdn_refresh`（自动化，免控制台；type=path 须以 `/` 结尾）。
+- ✅ 腾讯云 CDN 刷新任务进度查询：`cdn_task_status`（v1.0.0 新增，`done`/`process`/`fail`）。
 - ✅ DNSPod 解析增删查。
+- ✅ 自定义脚本部署：`deploy_project(method="script", scriptCommand=...)`（v1.0.0 新增）。
 
 ### 待补 / 建议
 1. **CDN 修改源站 / 缓存规则的 API 工具** —— 解决 P5 必须人工的问题（需确认基础版是否开放对应 API；企业版通常有 `UpdateDomainConfig` 等）。
 2. **Kimi WebBridge 在运维 playbook 中的集成** —— 对无 API 的控制台操作（如 P5 的高级回源、部分安全组变更），提供「playbook 自动执行」而非「仅给步骤」，建议作为缺 API 场景的默认降级路径。
 3. **配置热重载（chokidar）** —— `chokidar` 已在依赖中，可监听 `.env` 变更自动 `clearConfigCache()`，免去 `server_add` 之外的其它手动改 `.env` 后仍需重启的限制（当前 `server_add` 已通过写内存缓存绕过，其它配置项改 `.env` 仍需重启）。
+4. **CDN 刷新任务状态（已实现，v1.0.0）** —— `cdn_task_status` 已落地；如后续需要「刷新后自动轮询到 done 再返回」，可考虑给 `cdn_refresh` 增加 `wait=true` 参数（默认保持异步）。
+
+---
+
+## 五、版本记录
+
+### v1.0.0（2026-08-22）
+- 新增 `cdn_task_status`：查询 CDN 刷新任务进度（`done`/`process`/`fail`），替代「等 60 秒盲查」。
+- `cdn_refresh` 输入校验：URL 须 `http(s)://` 开头；`type=path` 路径必须 `/` 结尾（历史坑：不带尾斜杠行为不符）。
+- `server_exec` 默认超时 30s → **60s**（最大 10 分钟），超时错误附加大 timeout 提示。
+- `deploy_project` 新增 `method="script"` + `scriptCommand`：支持自定义部署脚本（如 `bash /tmp/deploy_backend.sh`）。
+- 工具总数由各模块动态求和（26 个），消除硬编码漂移；抽取共享 `notConfigured` 提示。
+- 本手册同步新增 P8（自定义脚本部署）。

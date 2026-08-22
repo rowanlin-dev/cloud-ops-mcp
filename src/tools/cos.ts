@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { getTencentConfig } from "../config.js";
 import { logger } from "../utils/logger.js";
+import { notConfigured } from "../utils/msg.js";
 import type { ToolResult } from "../types.js";
 import {
   getBucketAcl,
@@ -22,22 +23,10 @@ import {
   policyGrantsAnonymousRead,
 } from "../clients/cos.js";
 
-/** 未配置腾讯云凭证时的统一提示 */
-function notConfigured(): ToolResult {
-  return {
-    content: [
-      {
-        type: "text",
-        text: "未配置腾讯云凭证。请在 .env 中设置 `TENCENT_CLOUD_SECRET_ID` 和 `TENCENT_CLOUD_SECRET_KEY`",
-      },
-    ],
-  };
-}
-
 /**
  * 注册 COS 管理工具
  */
-export function registerCosTools(server: McpServer): void {
+export function registerCosTools(server: McpServer): number {
   // === cos_get_bucket_acl: 获取桶 ACL ===
   server.tool(
     "cos_get_bucket_acl",
@@ -243,4 +232,6 @@ export function registerCosTools(server: McpServer): void {
       }
     }
   );
+
+  return 4;
 }

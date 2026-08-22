@@ -13,7 +13,7 @@ import type { ToolResult } from "../types.js";
 /**
  * 注册所有文件管理工具
  */
-export function registerFileTools(server: McpServer): void {
+export function registerFileTools(server: McpServer): number {
   // === file_list: 列出远程目录 ===
   server.tool(
     "file_list",
@@ -248,4 +248,6 @@ export function registerFileTools(server: McpServer): void {
       }
     }
   );
+
+  return 4;
 }

@@ -14,7 +14,7 @@ import type { ToolResult } from "../types.js";
 /**
  * 注册所有服务器管理工具
  */
-export function registerServerTools(server: McpServer): void {
+export function registerServerTools(server: McpServer): number {
   // === server_exec: 在远程服务器上执行命令 ===
   server.tool(
     "server_exec",
@@ -30,9 +30,12 @@ export function registerServerTools(server: McpServer): void {
         .describe("命令执行的工作目录（可选）"),
       timeout: z
         .number()
+        .int()
+        .min(1000, "timeout 最小 1000ms")
+        .max(600000, "timeout 最大 600000ms（10 分钟）")
         .optional()
-        .default(30000)
-        .describe("命令超时时间（毫秒），默认 30 秒"),
+        .default(60000)
+        .describe("命令超时时间（毫秒），默认 60 秒，最大 10 分钟"),
     },
     async ({ server: serverName, command, cwd, timeout }): Promise<ToolResult> => {
       try {
@@ -57,8 +60,16 @@ export function registerServerTools(server: McpServer): void {
         return { content: [{ type: "text", text: output }] };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
+        const hint = /timed? ?out|ETIMEDOUT/i.test(message)
+          ? "\n\n> 💡 命令超时。若该命令本身耗时较长（如构建/部署），请加大 `timeout` 参数重试（最大 600000ms）。"
+          : "";
         return {
-          content: [{ type: "text", text: `## 命令执行失败\n\n**错误**: ${message}` }],
+          content: [
+            {
+              type: "text",
+              text: `## 命令执行失败\n\n**错误**: ${message}${hint}`,
+            },
+          ],
           isError: true,
         };
       }
@@ -209,4 +220,6 @@ export function registerServerTools(server: McpServer): void {
       }
     }
   );
+
+  return 4;
 }

@@ -37,7 +37,7 @@ export interface TencentConfig {
 
 /** 部署配置 */
 export interface DeployConfig {
-  method: "git-pull" | "upload" | "docker";
+  method: "git-pull" | "upload" | "docker" | "script";
   buildCommand: string;
   restartCommand: string;
 }

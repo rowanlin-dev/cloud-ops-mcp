@@ -14,21 +14,25 @@ import type { ToolResult } from "../types.js";
 /**
  * 注册所有部署工具
  */
-export function registerDeployTools(server: McpServer): void {
+export function registerDeployTools(server: McpServer): number {
   // === deploy_project: 部署项目到远程服务器 ===
   server.tool(
     "deploy_project",
-    "将项目部署到远程服务器。支持 git pull、npm install、构建和 PM2/Docker 重启",
+    "将项目部署到远程服务器。支持 git pull、npm install、构建、PM2/Docker 重启，以及自定义脚本（script）部署",
     {
       server: z.string().describe("目标服务器名称"),
       projectPath: z
         .string()
         .describe("项目在服务器上的绝对路径，如 /data/www/myapp"),
       method: z
-        .enum(["git-pull", "upload", "docker"])
+        .enum(["git-pull", "upload", "docker", "script"])
         .optional()
         .default("git-pull")
-        .describe("部署方式: git-pull(拉取代码), upload(上传文件), docker(镜像更新)"),
+        .describe("部署方式: git-pull(拉取代码), upload(上传文件), docker(镜像更新), script(执行自定义脚本)"),
+      scriptCommand: z
+        .string()
+        .optional()
+        .describe("method=script 时的远程命令/脚本（在 projectPath 目录下执行），如 bash /tmp/deploy_backend.sh"),
       branch: z
         .string()
         .optional()
@@ -57,6 +61,7 @@ export function registerDeployTools(server: McpServer): void {
       server: serverName,
       projectPath,
       method,
+      scriptCommand,
       branch,
       buildCommand,
       restartCommand,
@@ -67,6 +72,18 @@ export function registerDeployTools(server: McpServer): void {
         const deployConfig = getDeployConfig();
         const build = buildCommand || deployConfig.buildCommand;
         const restart = restartCommand || deployConfig.restartCommand;
+
+        if (method === "script" && (!scriptCommand || scriptCommand.trim() === "")) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `## 部署失败\n\nmethod=script 时必填 \`scriptCommand\`（远程命令/脚本）。`,
+              },
+            ],
+            isError: true,
+          };
+        }
 
         logger.info(`deploy_project [${serverName}]: ${method} -> ${projectPath}`);
 
@@ -91,6 +108,29 @@ export function registerDeployTools(server: McpServer): void {
             };
           }
           stepResults.push(`Git 拉取成功`);
+        } else if (method === "script") {
+          steps.push("执行自定义脚本");
+          const scriptResult = await sshExec(
+            serverName,
+            `cd ${projectPath} && ${scriptCommand}`,
+            { timeout: 300000 }
+          );
+          if (!scriptResult.success) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: `## 脚本部署失败\n\n**命令**: \`${scriptCommand}\`\n\n\`\`\`\n${scriptResult.stderr || scriptResult.stdout}\n\`\`\``,
+                },
+              ],
+              isError: true,
+            };
+          }
+          stepResults.push(
+            `脚本执行成功 (${scriptResult.duration}ms):\n\`\`\`\n${scriptResult.stdout.slice(-500)}\n\`\`\``
+          );
+          skipBuild = true;
+          skipRestart = true;
         } else if (method === "docker") {
           steps.push("Docker 容器更新");
           const compose = await sshExec(
@@ -233,4 +273,6 @@ export function registerDeployTools(server: McpServer): void {
       }
     }
   );
+
+  return 2;
 }

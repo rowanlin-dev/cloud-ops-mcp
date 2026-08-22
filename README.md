@@ -2,25 +2,30 @@
 
 统一云运维 MCP (Model Context Protocol) 服务器，让 AI Agent 具备**全栈云运维能力**。
 
-一个 MCP Server 同时管理阿里云 + 腾讯云，覆盖**服务器管理、项目部署、数据库查询、文件操作、云实例查询、DNS/CDN 管理** 6 大场景，**21 个工具**。
+一个 MCP Server 同时管理阿里云 + 腾讯云，覆盖**服务器管理、项目部署、数据库查询、文件操作、云实例查询、DNS/CDN 管理** 6 大场景，**26 个工具**。
+
+## 版本
+
+- 当前版本：**v1.0.0**（详见 [CHANGELOG.md](CHANGELOG.md)）。
 
 ## 文档导航
 
 - **README.md（本文件）**：连接器总文档 —— 工具清单、快速开始、配置向导、架构、工具详解、扩展指南。
-- **OPERATIONS.md**：真实运维 Playbook（P1–P7），沉淀「获取密钥 / 上传 SSH 公钥 / 建立 NOPASSWD sudo / CDN 改源站」等「目标 + 流程」式实操手册。需要手动操作云控制台时优先查它。
+- **OPERATIONS.md**：真实运维 Playbook（P1–P8），沉淀「获取密钥 / 上传 SSH 公钥 / 建立 NOPASSWD sudo / CDN 改源站」等「目标 + 流程」式实操手册。需要手动操作云控制台时优先查它。
+- **CHANGELOG.md**：版本更新记录。
 
 ---
 
-## 工具总览（21 个）
+## 工具总览（26 个）
 
 | 模块 | 工具 | 说明 |
 |------|------|------|
 | 服务器管理 | `server_exec`, `server_info`, `server_list`, `server_add` | SSH 远程执行命令、系统信息、服务器列表、**运行时注册服务器** |
-| 项目部署 | `deploy_project`, `deploy_status` | Git 拉取/构建/重启、Docker 部署 |
+| 项目部署 | `deploy_project`, `deploy_status` | Git 拉取/构建/重启、Docker 部署、**自定义脚本（script）部署** |
 | 数据库 | `db_query`, `db_list_tables`, `db_list_databases` | SQL 查询、表管理（支持 SSH 隧道） |
 | 文件管理 | `file_list`, `file_read`, `file_write`, `file_search` | 远程文件列表/读写/搜索 |
 | 云平台 | `cloud_list_instances`, `cloud_instance_info` | 阿里云 ECS + SWAS(轻量) + 腾讯云 CVM + **Lighthouse(轻量)** |
-| DNS/CDN | `dns_list_domains`, `dns_list_records`, `dns_create_record`, `dns_delete_record`, `cdn_list_domains`, `cdn_refresh` | 腾讯云 DNSPod 解析 + CDN 加速域名/缓存刷新 |
+| DNS/CDN | `dns_list_domains`, `dns_list_records`, `dns_create_record`, `dns_delete_record`, `cdn_list_domains`, `cdn_refresh`, `cdn_task_status` | 腾讯云 DNSPod 解析 + CDN 加速域名/缓存刷新/**刷新任务进度查询** |
 
 ## 快速开始
 
@@ -218,7 +223,7 @@ AI Agent（任意支持 MCP 的客户端，如 Claude / Cursor / WorkBuddy）
         │
 CloudOps MCP Server (TypeScript + tsx)
    │       │       │       │       │       │
- server   deploy    db     file    cloud    dnscdn   ← 工具模块 (21 tools)
+ server   deploy    db     file    cloud    dnscdn   ← 工具模块 (26 tools)
    │       │       │       │       │       │
    SSH    MySQL   Git   AliSDK  TcSDK   DNSPod/CDN SDK
    │       │       │       │       │       │
@@ -269,7 +274,8 @@ cloud-ops-mcp/
 ### server_exec — 远程命令执行
 
 ```
-参数: server(服务器名), command(命令), cwd(可选), timeout(可选, 默认30s)
+参数: server(服务器名), command(命令), cwd(可选), timeout(可选, 默认60s, 最大600s)
+超时: 默认 60 秒；构建/部署等长命令请显式加大 timeout；超时错误会附带提示
 示例: 在 Tencent-LH 服务器上执行 docker ps
 ```
 
@@ -285,8 +291,10 @@ cloud-ops-mcp/
 ### deploy_project — 项目部署
 
 ```
-参数: server, projectPath, method(git-pull|upload|docker), branch, buildCommand, restartCommand
+参数: server, projectPath, method(git-pull|upload|docker|script), branch, scriptCommand, buildCommand, restartCommand
 示例: 将 /data/www/myapp 拉取最新代码并重启
+script 方式: method="script", scriptCommand="bash /tmp/deploy_backend.sh" —— 在 projectPath 下执行自定义部署脚本
+           （适合「备份→停服→换包→启服」这类现成脚本化流程，执行超时 5 分钟）
 ```
 
 ### db_query — 数据库查询
@@ -318,6 +326,15 @@ file_search: 用 grep 搜索文件内容
 ```
 参数: urls(URL/目录列表), type(url|path)
 示例: cdn_refresh(urls=["https://<YOUR_DOMAIN>/","https://<YOUR_DOMAIN>/index.html"], type="url")
+注意: type=path 时每个目录路径必须以 / 结尾（如 https://<YOUR_DOMAIN>/assets/），否则校验失败
+```
+
+### cdn_task_status — CDN 刷新任务进度查询（v1.0.0 新增）
+
+```
+参数: taskId(可选，cdn_refresh 返回的任务ID), limit(默认10)
+示例: cdn_task_status(taskId="<TASK_ID>") —— 查询任务是否 done/process/fail
+用途: 刷新后轮询任务状态，替代「等 60 秒盲查 CDN」；留空可查最近记录
 ```
 
 > 更多「目标 + 流程」式手动操作说明（获取密钥、上传 SSH 公钥、建立 NOPASSWD sudo、CDN 改主源站等），参见 **`OPERATIONS.md`**。
@@ -362,7 +379,8 @@ file_search: 用 grep 搜索文件内容
 - 数据库查询自动阻止危险操作 (DROP/TRUNCATE/ALTER)
 - 所有敏感配置（云 AK、SSH 私钥路径）通过 `.env` 管理，`.env` 已在 `.gitignore` 中排除；SSH 私钥实体请放在你自己的安全位置（如 `~/.ssh/`），经 `privateKey` 字段按路径引用，勿纳入项目目录
 - SQL 注入防护（参数化查询，限制结果集大小）
-- 命令执行超时机制（默认 30s）
+- 命令执行超时机制（默认 60s，最大 10 分钟，可调）
+- CDN 刷新目标输入校验（URL 须 http(s):// 开头；目录刷新路径须以 / 结尾）
 - `server_add` 写入 `.env` 时做同名校验，避免覆盖已有服务器
 - `.env` 文件建议权限设为仅用户可读写（`chmod 600 .env`）
 - 定期轮换云服务 AK/密钥；为连接器创建专用云子账号并遵循最小权限（详见上文「配置向导 → RAM 用户」）

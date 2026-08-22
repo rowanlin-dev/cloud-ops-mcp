@@ -32,7 +32,7 @@ function renderInstanceTable(instances: CloudInstance[]): string {
 /**
  * 注册所有云平台工具
  */
-export function registerCloudTools(server: McpServer): void {
+export function registerCloudTools(server: McpServer): number {
   // === cloud_list_instances: 列出云实例 ===
   server.tool(
     "cloud_list_instances",
@@ -303,4 +303,6 @@ export function registerCloudTools(server: McpServer): void {
       }
     }
   );
+
+  return 2;
 }
