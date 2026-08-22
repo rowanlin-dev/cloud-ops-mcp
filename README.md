@@ -10,7 +10,7 @@
 
 ## 文档导航
 
-- **README.md（本文件）**：连接器总文档 —— 工具清单、快速开始、配置向导、架构、工具详解、扩展指南。
+- **README.md（本文件）**：连接器总文档 —— 工具清单、**一键安装（复制粘贴给 AI）**、手动安装、配置向导、架构、工具详解、扩展指南。
 - **OPERATIONS.md**：真实运维 Playbook（P1–P8），沉淀「获取密钥 / 上传 SSH 公钥 / 建立 NOPASSWD sudo / CDN 改源站」等「目标 + 流程」式实操手册。需要手动操作云控制台时优先查它。
 - **CHANGELOG.md**：版本更新记录。
 
@@ -27,7 +27,78 @@
 | 云平台 | `cloud_list_instances`, `cloud_instance_info` | 阿里云 ECS + SWAS(轻量) + 腾讯云 CVM + **Lighthouse(轻量)** |
 | DNS/CDN | `dns_list_domains`, `dns_list_records`, `dns_create_record`, `dns_delete_record`, `cdn_list_domains`, `cdn_refresh`, `cdn_task_status` | 腾讯云 DNSPod 解析 + CDN 加速域名/缓存刷新/**刷新任务进度查询** |
 
-## 快速开始
+## 一键安装（复制粘贴给 AI）⭐ 推荐
+
+> 仓库已公开，任何支持第三方 MCP 的 AI 工具都能直接克隆使用。**把下面这段话原样复制给你的 AI 助手**，它会自己完成：克隆 → 读文档 → 安装依赖 → 配置 → 注册连接器 → 验证 26 个工具。适配 WorkBuddy、Hermes Agent、Claude Code、Codex CLI 等主流 Agent。**比手动安装更快，优先使用。**
+
+```text
+请帮我安装并学会使用 CloudOps MCP Server（统一云运维 MCP 连接器，GitHub: https://github.com/rowanlin-dev/cloud-ops-mcp）。
+
+步骤：
+1. 克隆仓库：git clone https://github.com/rowanlin-dev/cloud-ops-mcp.git && cd cloud-ops-mcp
+2. 通读仓库内 README.md 与 OPERATIONS.md，掌握 26 个工具（server_exec / deploy_project / db_query / file_list / cloud_list_instances / dns_list_domains / cdn_refresh / cdn_task_status 等）的能力与用法
+3. 安装依赖：npm install
+4. 初始化配置：cp .env.example .env，然后引导我填写最小配置（至少一台 SSH 服务器：host / username / privateKey 或 password；云 AK、数据库等用到再填）
+5. 按下方「各客户端注册方式」把我注册为 MCP 连接器
+6. 验证：重启后应能列出 26 个工具，用 server_info 或 server_exec 测试连通
+
+注意：.env 含云密钥、SSH 私钥路径等敏感信息，绝不可提交到 git（.gitignore 已排除）。
+```
+
+### 各客户端注册方式
+
+把下面的 `<路径>` 换成你的实际克隆路径（如 `E:/WorkSpace/cloud-ops-mcp`、`/home/user/cloud-ops-mcp`）。
+`.env` 按**源码路径**自动加载（不依赖进程启动目录），因此以下注册方式均无需额外设置工作目录。
+
+| 客户端 | 注册方式 | 配置位置 |
+|--------|---------|---------|
+| **WorkBuddy** | 编辑 JSON（见下） | `~/.workbuddy/mcp.json` → `mcpServers` |
+| **Hermes Agent** | 编辑 YAML（见下） | `~/.hermes/config.yaml` → `mcp_servers` |
+| **Claude Code** | 一条命令 | `claude mcp add --transport stdio cloud-ops -- npx tsx <路径>/cloud-ops-mcp/src/index.ts` |
+| **Codex CLI** | 编辑 TOML（见下） | `~/.codex/config.toml` → `[mcp_servers.cloud-ops]` |
+
+**WorkBuddy**（`~/.workbuddy/mcp.json`）：
+
+```json
+{
+  "mcpServers": {
+    "cloud-ops": {
+      "command": "npx",
+      "args": ["tsx", "<路径>/cloud-ops-mcp/src/index.ts"],
+      "cwd": "<路径>/cloud-ops-mcp"
+    }
+  }
+}
+```
+
+**Hermes Agent**（`~/.hermes/config.yaml`）：
+
+```yaml
+mcp_servers:
+  cloud-ops:
+    command: "npx"
+    args: ["tsx", "<路径>/cloud-ops-mcp/src/index.ts"]
+```
+
+**Claude Code**（一条命令，需先 `cd` 到项目目录或在项目内执行）：
+
+```bash
+claude mcp add --transport stdio cloud-ops -- npx tsx <路径>/cloud-ops-mcp/src/index.ts
+```
+
+**Codex CLI**（`~/.codex/config.toml`）：
+
+```toml
+[mcp_servers.cloud-ops]
+command = "npx"
+args = ["tsx", "<路径>/cloud-ops-mcp/src/index.ts"]
+```
+
+> 注册后重启对应 AI 客户端（或执行其 MCP 重载命令，如 Hermes 的 `/reload-mcp`），即可看到 `server_exec`、`deploy_project`、`db_query`、`cdn_refresh` 等 26 个工具。
+
+## 手动安装（快速开始）
+
+> 以下为手动安装步骤（克隆 → 配置 → 注册 → 验证）。想更快？用上面的「一键安装（复制粘贴给 AI）」让 AI 自动完成。
 
 ### 1. 克隆 & 安装
 
@@ -107,75 +178,6 @@ npx tsx src/test-ssh.ts
 # 直接启动 MCP Server（查看日志）
 npx tsx src/index.ts
 ```
-
-## 一键安装（复制粘贴给 AI）
-
-> 仓库已公开，任何支持第三方 MCP 的 AI 工具都能直接克隆使用。**把下面这段话原样复制给你的 AI 助手**，它会自己完成：克隆 → 读文档 → 安装依赖 → 配置 → 注册连接器 → 验证 26 个工具。适配 WorkBuddy、Hermes Agent、Claude Code、Codex CLI 等主流 Agent。
-
-```text
-请帮我安装并学会使用 CloudOps MCP Server（统一云运维 MCP 连接器，GitHub: https://github.com/rowanlin-dev/cloud-ops-mcp）。
-
-步骤：
-1. 克隆仓库：git clone https://github.com/rowanlin-dev/cloud-ops-mcp.git && cd cloud-ops-mcp
-2. 通读仓库内 README.md 与 OPERATIONS.md，掌握 26 个工具（server_exec / deploy_project / db_query / file_list / cloud_list_instances / dns_list_domains / cdn_refresh / cdn_task_status 等）的能力与用法
-3. 安装依赖：npm install
-4. 初始化配置：cp .env.example .env，然后引导我填写最小配置（至少一台 SSH 服务器：host / username / privateKey 或 password；云 AK、数据库等用到再填）
-5. 按下方「各客户端注册方式」把我注册为 MCP 连接器
-6. 验证：重启后应能列出 26 个工具，用 server_info 或 server_exec 测试连通
-
-注意：.env 含云密钥、SSH 私钥路径等敏感信息，绝不可提交到 git（.gitignore 已排除）。
-```
-
-### 各客户端注册方式
-
-把下面的 `<路径>` 换成你的实际克隆路径（如 `E:/WorkSpace/cloud-ops-mcp`、`/home/user/cloud-ops-mcp`）。
-`.env` 按**源码路径**自动加载（不依赖进程启动目录），因此以下注册方式均无需额外设置工作目录。
-
-| 客户端 | 注册方式 | 配置位置 |
-|--------|---------|---------|
-| **WorkBuddy** | 编辑 JSON（见下） | `~/.workbuddy/mcp.json` → `mcpServers` |
-| **Hermes Agent** | 编辑 YAML（见下） | `~/.hermes/config.yaml` → `mcp_servers` |
-| **Claude Code** | 一条命令 | `claude mcp add --transport stdio cloud-ops -- npx tsx <路径>/cloud-ops-mcp/src/index.ts` |
-| **Codex CLI** | 编辑 TOML（见下） | `~/.codex/config.toml` → `[mcp_servers.cloud-ops]` |
-
-**WorkBuddy**（`~/.workbuddy/mcp.json`）：
-
-```json
-{
-  "mcpServers": {
-    "cloud-ops": {
-      "command": "npx",
-      "args": ["tsx", "<路径>/cloud-ops-mcp/src/index.ts"],
-      "cwd": "<路径>/cloud-ops-mcp"
-    }
-  }
-}
-```
-
-**Hermes Agent**（`~/.hermes/config.yaml`）：
-
-```yaml
-mcp_servers:
-  cloud-ops:
-    command: "npx"
-    args: ["tsx", "<路径>/cloud-ops-mcp/src/index.ts"]
-```
-
-**Claude Code**（一条命令，需先 `cd` 到项目目录或在项目内执行）：
-
-```bash
-claude mcp add --transport stdio cloud-ops -- npx tsx <路径>/cloud-ops-mcp/src/index.ts
-```
-
-**Codex CLI**（`~/.codex/config.toml`）：
-
-```toml
-[mcp_servers.cloud-ops]
-command = "npx"
-args = ["tsx", "<路径>/cloud-ops-mcp/src/index.ts"]
-```
-
-> 注册后重启对应 AI 客户端（或执行其 MCP 重载命令，如 Hermes 的 `/reload-mcp`），即可看到 `server_exec`、`deploy_project`、`db_query`、`cdn_refresh` 等 26 个工具。
 
 ## 配置向导（推荐）
 
