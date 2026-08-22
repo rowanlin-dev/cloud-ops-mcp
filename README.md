@@ -84,8 +84,11 @@ SSH_PRIVATE_KEY=~/.ssh/id_rsa
 
 | 客户端 | 配置文件路径 |
 |--------|-------------|
-| WorkBuddy | `~/.workbuddy/.mcp.json` |
+| WorkBuddy | `~/.workbuddy/mcp.json`（`mcpServers` 键） |
 | Claude Desktop | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`；Windows `%APPDATA%\Claude\claude_desktop_config.json` |
+| Claude Code | `claude mcp add --transport stdio cloud-ops -- npx tsx <路径>/src/index.ts`（存入 `~/.claude.json`） |
+| Codex CLI | `~/.codex/config.toml`（`[mcp_servers.cloud-ops]`） |
+| Hermes Agent | `~/.hermes/config.yaml`（`mcp_servers` 键） |
 | Cursor | `~/.cursor/mcp.json`（或项目 `.cursor/mcp.json`） |
 | VS Code（Cline/Continue） | 扩展设置中的 MCP 配置项 |
 
@@ -104,6 +107,75 @@ npx tsx src/test-ssh.ts
 # 直接启动 MCP Server（查看日志）
 npx tsx src/index.ts
 ```
+
+## 一键安装（复制粘贴给 AI）
+
+> 仓库已公开，任何支持第三方 MCP 的 AI 工具都能直接克隆使用。**把下面这段话原样复制给你的 AI 助手**，它会自己完成：克隆 → 读文档 → 安装依赖 → 配置 → 注册连接器 → 验证 26 个工具。适配 WorkBuddy、Hermes Agent、Claude Code、Codex CLI 等主流 Agent。
+
+```text
+请帮我安装并学会使用 CloudOps MCP Server（统一云运维 MCP 连接器，GitHub: https://github.com/rowanlin-dev/cloud-ops-mcp）。
+
+步骤：
+1. 克隆仓库：git clone https://github.com/rowanlin-dev/cloud-ops-mcp.git && cd cloud-ops-mcp
+2. 通读仓库内 README.md 与 OPERATIONS.md，掌握 26 个工具（server_exec / deploy_project / db_query / file_list / cloud_list_instances / dns_list_domains / cdn_refresh / cdn_task_status 等）的能力与用法
+3. 安装依赖：npm install
+4. 初始化配置：cp .env.example .env，然后引导我填写最小配置（至少一台 SSH 服务器：host / username / privateKey 或 password；云 AK、数据库等用到再填）
+5. 按下方「各客户端注册方式」把我注册为 MCP 连接器
+6. 验证：重启后应能列出 26 个工具，用 server_info 或 server_exec 测试连通
+
+注意：.env 含云密钥、SSH 私钥路径等敏感信息，绝不可提交到 git（.gitignore 已排除）。
+```
+
+### 各客户端注册方式
+
+把下面的 `<路径>` 换成你的实际克隆路径（如 `E:/WorkSpace/cloud-ops-mcp`、`/home/user/cloud-ops-mcp`）。
+`.env` 按**源码路径**自动加载（不依赖进程启动目录），因此以下注册方式均无需额外设置工作目录。
+
+| 客户端 | 注册方式 | 配置位置 |
+|--------|---------|---------|
+| **WorkBuddy** | 编辑 JSON（见下） | `~/.workbuddy/mcp.json` → `mcpServers` |
+| **Hermes Agent** | 编辑 YAML（见下） | `~/.hermes/config.yaml` → `mcp_servers` |
+| **Claude Code** | 一条命令 | `claude mcp add --transport stdio cloud-ops -- npx tsx <路径>/cloud-ops-mcp/src/index.ts` |
+| **Codex CLI** | 编辑 TOML（见下） | `~/.codex/config.toml` → `[mcp_servers.cloud-ops]` |
+
+**WorkBuddy**（`~/.workbuddy/mcp.json`）：
+
+```json
+{
+  "mcpServers": {
+    "cloud-ops": {
+      "command": "npx",
+      "args": ["tsx", "<路径>/cloud-ops-mcp/src/index.ts"],
+      "cwd": "<路径>/cloud-ops-mcp"
+    }
+  }
+}
+```
+
+**Hermes Agent**（`~/.hermes/config.yaml`）：
+
+```yaml
+mcp_servers:
+  cloud-ops:
+    command: "npx"
+    args: ["tsx", "<路径>/cloud-ops-mcp/src/index.ts"]
+```
+
+**Claude Code**（一条命令，需先 `cd` 到项目目录或在项目内执行）：
+
+```bash
+claude mcp add --transport stdio cloud-ops -- npx tsx <路径>/cloud-ops-mcp/src/index.ts
+```
+
+**Codex CLI**（`~/.codex/config.toml`）：
+
+```toml
+[mcp_servers.cloud-ops]
+command = "npx"
+args = ["tsx", "<路径>/cloud-ops-mcp/src/index.ts"]
+```
+
+> 注册后重启对应 AI 客户端（或执行其 MCP 重载命令，如 Hermes 的 `/reload-mcp`），即可看到 `server_exec`、`deploy_project`、`db_query`、`cdn_refresh` 等 26 个工具。
 
 ## 配置向导（推荐）
 
