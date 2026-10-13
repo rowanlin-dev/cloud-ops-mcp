@@ -8,10 +8,22 @@ import { resolve } from "path";
 import { readFileSync } from "fs";
 import { homedir } from "os";
 import { logger } from "../utils/logger.js";
+import { getSshServers } from "../config.js";
 import type { SshServerConfig, SshExecResult, FileInfo } from "../types.js";
 
 /** 连接池缓存 (serverName -> Client) */
 const connectionPool = new Map<string, Client>();
+
+/** 单次命令输出上限，防止 cat 大文件 / tail -f 撑爆 MCP 响应 */
+const MAX_OUTPUT_BYTES = 5 * 1024 * 1024;
+
+/**
+ * 用单引号包裹 shell 参数并转义内部单引号
+ * 防止路径中的空格、分号、引号造成命令注入
+ */
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
 
 /**
  * 展开路径中的 ~ 为用户主目录
@@ -94,8 +106,9 @@ export async function sshExec(
 ): Promise<SshExecResult> {
   const config = await resolveServer(serverName);
   const startTime = Date.now();
+  // cwd 用单引号包裹并转义，避免路径中的空格/引号造成命令注入
   const finalCommand = options?.cwd
-    ? `cd ${options.cwd} && ${command}`
+    ? `cd ${shellQuote(options.cwd)} && ${command}`
     : command;
 
   return new Promise((resolvePromise, reject) => {
@@ -112,24 +125,47 @@ export async function sshExec(
 
             let stdout = "";
             let stderr = "";
+            let truncated = false;
+
+            const append = (target: "out" | "err", chunk: string) => {
+              if (truncated) return;
+              if (target === "out") {
+                if (stdout.length + chunk.length > MAX_OUTPUT_BYTES) {
+                  stdout += chunk.slice(0, MAX_OUTPUT_BYTES - stdout.length);
+                  truncated = true;
+                } else {
+                  stdout += chunk;
+                }
+              } else {
+                if (stderr.length + chunk.length > MAX_OUTPUT_BYTES) {
+                  stderr += chunk.slice(0, MAX_OUTPUT_BYTES - stderr.length);
+                  truncated = true;
+                } else {
+                  stderr += chunk;
+                }
+              }
+            };
 
             stream
               .on("close", (code: number | null, signal: string | null) => {
                 const duration = Date.now() - startTime;
+                const notice = truncated
+                  ? `\n[输出超过 ${MAX_OUTPUT_BYTES / 1024 / 1024}MB 上限，已截断]`
+                  : "";
                 resolvePromise({
                   success: code === 0,
-                  stdout: stdout.trim(),
-                  stderr: stderr.trim(),
+                  stdout: (stdout + notice).trim(),
+                  stderr: (stderr + notice).trim(),
                   exitCode: code,
                   duration,
                 });
               })
               .on("data", (data: Buffer) => {
-                stdout += data.toString();
-              })
-              .stderr.on("data", (data: Buffer) => {
-                stderr += data.toString();
+                append("out", data.toString());
               });
+            stream.stderr.on("data", (data: Buffer) => {
+              append("err", data.toString());
+            });
           }
         );
       })
@@ -287,8 +323,6 @@ async function resolveServer(serverName: string): Promise<SshServerConfig> {
  * 列出所有已配置的服务器名称
  */
 export function listServerNames(): string[] {
-  // 这里直接调 config，不涉及循环依赖（config 不依赖 ssh）
-  const { getSshServers } = require("../config.js");
   return getSshServers().map((s: SshServerConfig) => s.name);
 }
 

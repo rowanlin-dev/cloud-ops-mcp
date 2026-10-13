@@ -11,6 +11,16 @@ import { logger } from "../utils/logger.js";
 import type { ToolResult, CloudInstance } from "../types.js";
 
 /**
+ * 渲染内存单位
+ *
+ * ECS DescribeInstances 返回的 memory 单位是 MB；
+ * SWAS ListInstances 与腾讯云 CVM/Lighthouse 返回的都是 GiB/GB。
+ */
+function memoryUnit(ins: CloudInstance): string {
+  return ins.product === "ecs" ? "MB" : "GB";
+}
+
+/**
  * 将实例列表渲染为 Markdown 表格
  */
 function renderInstanceTable(instances: CloudInstance[]): string {
@@ -19,11 +29,10 @@ function renderInstanceTable(instances: CloudInstance[]): string {
     "|--------|------|------|--------|--------|------|------|----------|\n" +
     instances
       .map((ins) => {
-        const memUnit = ins.provider === "tencent" || ins.product === "cvm" ? "GB" : "MB";
         const expiry = ins.expiredTime
           ? ins.expiredTime.substring(0, 10)
           : "-";
-        return `| \`${ins.id}\` | ${ins.name} | ${ins.status} | ${ins.publicIp || "-"} | ${ins.privateIp || "-"} | ${ins.cpu}C/${ins.memory}${memUnit} | ${ins.osName} | ${expiry} |`;
+        return `| \`${ins.id}\` | ${ins.name} | ${ins.status} | ${ins.publicIp || "-"} | ${ins.privateIp || "-"} | ${ins.cpu}C/${ins.memory}${memoryUnit(ins)} | ${ins.osName} | ${expiry} |`;
       })
       .join("\n")
   );
@@ -60,12 +69,11 @@ export function registerCloudTools(server: McpServer): number {
               const instances = await listEcsInstances();
 
               if (instances.length === 0) {
-                aliyunSections.push(
-                  `#### ECS\n\n区域 (${aliyunCfg.region}) 没有实例。`
-                );
+                aliyunSections.push(`#### ECS\n\n所有区域均未找到实例。`);
               } else {
+                const regions = [...new Set(instances.map((i) => i.region))];
                 aliyunSections.push(
-                  `#### ECS (${instances.length} 台, ${aliyunCfg.region})\n\n${renderInstanceTable(instances)}`
+                  `#### ECS (${instances.length} 台, ${regions.join(", ")})\n\n${renderInstanceTable(instances)}`
                 );
               }
             } catch (err) {

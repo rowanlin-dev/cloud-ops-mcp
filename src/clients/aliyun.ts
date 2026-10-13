@@ -9,36 +9,96 @@
 import { logger } from "../utils/logger.js";
 import type { CloudInstance } from "../types.js";
 
-let ecsClient: unknown = null;
+/** ECS 客户端按区域缓存: region -> client */
+const ecsClients: Map<string, unknown> = new Map();
 
 /** SWAS 客户端按区域缓存: region -> client */
 const swasClients: Map<string, unknown> = new Map();
 
-/** 缓存找到 SWAS 实例的区域，加速后续查询 */
-let swasFoundRegion: string | null = null;
+/** 缓存找到实例的区域，加速后续查询 */
+let swasFoundRegions: Set<string> = new Set();
+let ecsFoundRegions: Set<string> = new Set();
 
 interface AliyunError extends Error {
   code?: string;
   data?: unknown;
 }
 
-/** 阿里云常见区域列表（用于 SWAS 多区域扫描） */
-const ALIYUN_REGIONS = [
+/**
+ * 阿里云区域列表（用于 ECS / SWAS 多区域扫描）
+ *
+ * 优先使用 DescribeRegions 动态获取账号实际可用区域；
+ * 拉取失败时回退到此常量列表。
+ */
+let aliyunRegionsCache: string[] | null = null;
+const ALIYUN_REGIONS_FALLBACK = [
   "cn-hangzhou", "cn-shanghai", "cn-beijing", "cn-shenzhen",
   "cn-guangzhou", "cn-heyuan", "cn-chengdu", "cn-hongkong",
   "ap-southeast-1", "ap-southeast-2", "ap-northeast-1",
   "us-west-1", "eu-central-1",
 ];
 
+/**
+ * 获取需要扫描的区域列表
+ *
+ * 顺序：.env 的 ALIBABA_CLOUD_REGIONS（逗号分隔，优先）
+ *→ 动态 DescribeRegions
+ *      → 内置回退常量
+ */
+async function getScanRegions(): Promise<string[]> {
+  // 1. 显式配置优先（逗号分隔）
+  const explicit = process.env.ALIBABA_CLOUD_REGIONS
+    ?.split(",")
+    .map((r) => r.trim())
+    .filter(Boolean);
+  if (explicit && explicit.length > 0) {
+    return explicit;
+  }
+
+  // 2. 动态获取账号实际可用区域
+  if (aliyunRegionsCache) return aliyunRegionsCache;
+  try {
+    const client = await createEcsClient(
+      process.env.ALIBABA_CLOUD_REGION || "cn-hangzhou"
+    ) as {
+      describeRegions(request: unknown): Promise<{
+        regions?: { region?: Array<{ regionId?: string }> };
+      }>;
+    };
+    const Ecs = await import("@alicloud/ecs20140526");
+    const request = new Ecs.DescribeRegionsRequest({ acceptLanguage: "zh-CN" });
+    const response = await client.describeRegions(request);
+    const regions = (response.regions?.region || [])
+      .map((r) => r.regionId)
+      .filter((id): id is string => Boolean(id));
+    if (regions.length > 0) {
+      aliyunRegionsCache = regions;
+      logger.info(
+        `Alibaba Cloud: discovered ${regions.length} available regions via DescribeRegions`
+      );
+      return regions;
+    }
+  } catch (err) {
+    logger.warn(
+      `DescribeRegions failed, falling back to builtin region list: ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+  }
+
+  // 3. 回退常量
+  return ALIYUN_REGIONS_FALLBACK;
+}
+
 // ============================================================
 // ECS 客户端
 // ============================================================
 
 /**
- * 初始化阿里云 ECS 客户端
+ * 创建指定区域的ECS 客户端（按区域缓存）
  */
-async function initEcsClient() {
-  if (ecsClient) return ecsClient;
+async function createEcsClient(region: string): Promise<unknown> {
+  if (ecsClients.has(region)) return ecsClients.get(region);
 
   const { getAliyunConfig } = await import("../config.js");
   const config = getAliyunConfig();
@@ -55,13 +115,17 @@ async function initEcsClient() {
     const configObj = new OpenApiConfig({
       accessKeyId: config.accessKeyId,
       accessKeySecret: config.accessKeySecret,
-      regionId: config.region,
-      endpoint: `ecs.${config.region}.aliyuncs.com`,
+      regionId: region,
+      endpoint: `ecs.${region}.aliyuncs.com`,
+      // 避免某个区域端点不可达时 MCP 调用长时间挂起
+      connectTimeout: 10000,
+      readTimeout: 15000,
     });
 
-    ecsClient = new Ecs20140526.default(configObj);
-    logger.info(`Alibaba Cloud ECS client initialized (region: ${config.region})`);
-    return ecsClient;
+    const client = new Ecs20140526.default(configObj);
+    ecsClients.set(region, client);
+    logger.info(`Alibaba Cloud ECS client initialized (region: ${region})`);
+    return client;
   } catch (err) {
     const e = err as AliyunError;
     if (e.code === "MODULE_NOT_FOUND" || e.message?.includes("Cannot find module")) {
@@ -69,121 +133,171 @@ async function initEcsClient() {
         "Alibaba Cloud ECS SDK not installed. Run: npm install @alicloud/ecs20140526 @alicloud/openapi-client"
       );
     }
-    throw new Error(`Alibaba Cloud ECS init failed: ${e.message}`);
+    throw new Error(`Alibaba Cloud ECS init failed (${region}): ${e.message}`);
   }
 }
 
+/** ECS 实例原始结构 */
+interface EcsRawInstance {
+  instanceId: string;
+  instanceName: string;
+  status: string;
+  publicIpAddress?: { ipAddress?: string[] };
+  eipAddress?: { ipAddress?: string };
+  vpcAttributes?: { privateIpAddress?: { ipAddress?: string[] } };
+  innerIpAddress?: { ipAddress?: string[] };
+  osName?: string;
+  cpu: number;
+  memory: number;
+  expiredTime?: string;
+}
+
 /**
- * 列出 ECS 实例
+ * 查询指定区域的 ECS 实例（自动分页，避免超过 50 台被静默截断）
  */
-export async function listEcsInstances(): Promise<CloudInstance[]> {
-  const client = await initEcsClient() as {
+async function queryEcsInRegion(region: string): Promise<EcsRawInstance[]> {
+  const client = await createEcsClient(region) as {
     describeInstances(request: unknown): Promise<{
       totalCount?: number;
-      instances?: {
-        instance?: Array<{
-          instanceId: string;
-          instanceName: string;
-          status: string;
-          publicIpAddress?: { ipAddress?: string[] };
-          eipAddress?: { ipAddress?: string };
-          vpcAttributes?: { privateIpAddress?: { ipAddress?: string[] } };
-          innerIpAddress?: { ipAddress?: string[] };
-          osName: string;
-          cpu: number;
-          memory: number;
-          regionId: string;
-        }>;
-      };
+      instances?: { instance?: EcsRawInstance[] };
     }>;
   };
 
-  try {
-    const { DescribeInstancesRequest } = await import("@alicloud/ecs20140526");
-    const { getAliyunConfig } = await import("../config.js");
-    const regionId = getAliyunConfig()?.region;
+  const Ecs = await import("@alicloud/ecs20140526");
+  const collected: EcsRawInstance[] = [];
+  const pageSize = 100;
+  let pageNumber = 1;
 
-    const request = new DescribeInstancesRequest({
-      pageSize: "50",
-      regionId,
+  // 最多翻 20 页（2000 台），防御性上限
+  while (pageNumber <= 20) {
+    const request = new Ecs.DescribeInstancesRequest({
+      pageSize,
+      pageNumber,
+      regionId: region,
     });
 
     const response = await client.describeInstances(request);
     const instances = response.instances?.instance || [];
-    return instances.map((ins) => ({
-      id: ins.instanceId,
-      name: ins.instanceName,
-      status: ins.status,
-      publicIp: ins.publicIpAddress?.ipAddress?.[0] || ins.eipAddress?.ipAddress || "",
-      privateIp: ins.vpcAttributes?.privateIpAddress?.ipAddress?.[0] || ins.innerIpAddress?.ipAddress?.[0] || "",
-      osName: ins.osName,
-      cpu: ins.cpu,
-      memory: ins.memory,
-      region: ins.regionId,
-      provider: "aliyun" as const,
-      product: "ecs" as const,
-    }));
-  } catch (err) {
-    const e = err as AliyunError;
-    throw new Error(`Failed to list ECS instances: ${e.message}`);
+    collected.push(...instances);
+
+    if (instances.length < pageSize) break;
+    const total = response.totalCount ?? collected.length;
+    if (collected.length >= total) break;
+    pageNumber++;
   }
+
+  return collected;
 }
 
 /**
- * 获取 ECS 实例详情
+ * 将 ECS 原始对象转换为 CloudInstance
+ *
+ * 注意：DescribeInstances 的响应里没有 regionId 字段，
+ * 区域必须由调用方（查询时已知的 region）传入，否则渲染出来是 undefined。
+ * memory 单位是 MB。
+ */
+function mapEcsInstance(ins: EcsRawInstance, region: string): CloudInstance {
+  return {
+    id: ins.instanceId,
+    name: ins.instanceName,
+    status: ins.status,
+    publicIp: ins.publicIpAddress?.ipAddress?.[0] || ins.eipAddress?.ipAddress || "",
+    privateIp:
+      ins.vpcAttributes?.privateIpAddress?.ipAddress?.[0] ||
+      ins.innerIpAddress?.ipAddress?.[0] ||
+      "",
+    osName: ins.osName || "Unknown",
+    cpu: ins.cpu,
+    memory: ins.memory,
+    region,
+    provider: "aliyun" as const,
+    product: "ecs" as const,
+    expiredTime: ins.expiredTime,
+  };
+}
+
+/**
+ * 列出 ECS 实例（多区域）
+ *
+ * 策略：并发扫描所有区域，某区域失败不影响整体；
+ * 命中区域会被缓存，下次只复查这几个区域。
+ */
+export async function listEcsInstances(): Promise<CloudInstance[]> {
+  const allRegions = await getScanRegions();
+
+  // 优先复查上次命中的区域，再扫全量
+  const cachedHits = [...ecsFoundRegions].filter((r) => allRegions.includes(r));
+  const regionsToScan = [
+    ...cachedHits,
+    ...allRegions.filter((r) => !ecsFoundRegions.has(r)),
+  ];
+
+  logger.info(
+    `ECS: scanning ${regionsToScan.length} region(s)${cachedHits.length ? ` (cached: ${cachedHits.join(", ")})` : ""}`
+  );
+
+  const settled = await Promise.allSettled(
+    regionsToScan.map((region) => queryEcsInRegion(region))
+  );
+
+  const results: CloudInstance[] = [];
+  const hitRegions = new Set<string>();
+
+  settled.forEach((outcome, idx) => {
+    const region = regionsToScan[idx];
+    if (outcome.status === "fulfilled") {
+      if (outcome.value.length > 0) {
+        hitRegions.add(region);
+        results.push(...outcome.value.map((ins) => mapEcsInstance(ins, region)));
+      }
+    } else {
+      // 单区域失败（权限不足/该区域无此产品/网络超时）不应中断整体查询
+      logger.warn(
+        `ECS: region ${region} query failed: ${
+          outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)
+        }`
+      );
+    }
+  });
+
+  ecsFoundRegions = hitRegions;
+
+  if (results.length === 0) {
+    throw new Error(
+      `No ECS instances found in any of ${regionsToScan.length} region(s): ${regionsToScan.join(", ")}`
+    );
+  }
+
+  logger.info(
+    `ECS: found ${results.length} instance(s) in ${[...hitRegions].join(", ")}`
+  );
+  return results;
+}
+
+/**
+ * 获取 ECS 实例详情（跨区域查找）
  */
 export async function getEcsInstance(instanceId: string): Promise<CloudInstance | null> {
-  const client = await initEcsClient() as {
-    describeInstances(request: unknown): Promise<{
-      instances?: {
-        instance?: Array<{
-          instanceId: string;
-          instanceName: string;
-          status: string;
-          publicIpAddress?: { ipAddress?: string[] };
-          eipAddress?: { ipAddress?: string };
-          vpcAttributes?: { privateIpAddress?: { ipAddress?: string[] } };
-          innerIpAddress?: { ipAddress?: string[] };
-          osName: string;
-          cpu: number;
-          memory: number;
-          regionId: string;
-        }>;
-      };
-    }>;
-  };
+  const allRegions = await getScanRegions();
 
-  try {
-    const { DescribeInstancesRequest } = await import("@alicloud/ecs20140526");
-    const { getAliyunConfig } = await import("../config.js");
-    const regionId = getAliyunConfig()?.region;
+  // 优先复查缓存区域
+  const ordered = [
+    ...[...ecsFoundRegions],
+    ...allRegions.filter((r) => !ecsFoundRegions.has(r)),
+  ];
 
-    const request = new DescribeInstancesRequest({
-      instanceIds: JSON.stringify([instanceId]),
-      regionId,
-    });
+  const settled = await Promise.allSettled(
+    ordered.map((region) => queryEcsInRegion(region))
+  );
 
-    const response = await client.describeInstances(request);
-    const ins = response.instances?.instance?.[0];
-    if (!ins) return null;
-
-    return {
-      id: ins.instanceId,
-      name: ins.instanceName,
-      status: ins.status,
-      publicIp: ins.publicIpAddress?.ipAddress?.[0] || ins.eipAddress?.ipAddress || "",
-      privateIp: ins.vpcAttributes?.privateIpAddress?.ipAddress?.[0] || ins.innerIpAddress?.ipAddress?.[0] || "",
-      osName: ins.osName,
-      cpu: ins.cpu,
-      memory: ins.memory,
-      region: ins.regionId,
-      provider: "aliyun",
-      product: "ecs",
-    };
-  } catch (err) {
-    const e = err as AliyunError;
-    throw new Error(`Failed to get ECS instance ${instanceId}: ${e.message}`);
+  for (let i = 0; i < settled.length; i++) {
+    const outcome = settled[i];
+    if (outcome.status !== "fulfilled") continue;
+    const ins = outcome.value.find((item) => item.instanceId === instanceId);
+    if (ins) return mapEcsInstance(ins, ordered[i]);
   }
+
+  return null;
 }
 
 // ============================================================
@@ -237,6 +351,8 @@ async function createSwasClient(region: string): Promise<unknown> {
     accessKeySecret: config.accessKeySecret,
     regionId: region,
     endpoint: `swas.${region}.aliyuncs.com`,
+    connectTimeout: 10000,
+    readTimeout: 15000,
   });
 
   const client = new Swas.default(cfg);
@@ -245,7 +361,7 @@ async function createSwasClient(region: string): Promise<unknown> {
 }
 
 /**
- * 查询指定区域的 SWAS 实例
+ * 查询指定区域的 SWAS 实例（自动分页）
  */
 async function querySwasInRegion(region: string): Promise<SwasInstance[]> {
   const client = await createSwasClient(region) as {
@@ -258,19 +374,37 @@ async function querySwasInRegion(region: string): Promise<SwasInstance[]> {
   };
 
   const Swas = await import("@alicloud/swas-open20200601");
-  const request = new Swas.ListInstancesRequest({
-    pageSize: "50",
-    regionId: region,
-  });
+  const collected: SwasInstance[] = [];
+  const pageSize = 50;
+  let pageNumber = 1;
 
-  const response = await client.listInstances(request);
-  return response.body?.instances || [];
+  while (pageNumber <= 20) {
+    const request = new Swas.ListInstancesRequest({
+      pageSize,
+      pageNumber,
+      regionId: region,
+    });
+
+    const response = await client.listInstances(request);
+    const instances = response.body?.instances || [];
+    collected.push(...instances);
+
+    if (instances.length < pageSize) break;
+    const total = response.body?.totalCount ?? collected.length;
+    if (collected.length >= total) break;
+    pageNumber++;
+  }
+
+  return collected;
 }
 
 /**
  * 将 SWAS 实例对象转换为 CloudInstance
+ *
+ * memory 单位是 GiB（见 SDK ResourceSpec.memory 文档）。
+ * region 以调用方传入的为准，响应里的 regionId 可能缺失。
  */
-function mapSwasInstance(ins: SwasInstance): CloudInstance {
+function mapSwasInstance(ins: SwasInstance, region: string): CloudInstance {
   const osParts: string[] = [];
   if (ins.image?.imageName) osParts.push(ins.image.imageName);
   if (ins.image?.imageVersion) osParts.push(ins.image.imageVersion);
@@ -284,7 +418,7 @@ function mapSwasInstance(ins: SwasInstance): CloudInstance {
     osName: osParts.join(" ") || "Unknown",
     cpu: ins.resourceSpec?.cpu || 0,
     memory: ins.resourceSpec?.memory || 0,
-    region: ins.regionId,
+    region: ins.regionId || region,
     provider: "aliyun" as const,
     product: "swas" as const,
     expiredTime: ins.expiredTime,
@@ -292,104 +426,79 @@ function mapSwasInstance(ins: SwasInstance): CloudInstance {
 }
 
 /**
- * 列出轻量应用服务器实例
+ * 列出轻量应用服务器实例（多区域）
  *
- * 策略：先查已缓存的区域，再查 .env 配置的区域，
- * 如果都没实例则扫描所有常见区域
+ * 与 ECS 同一套策略：并发扫描所有区域，单区域失败不影响整体；
+ * 命中区域会被缓存，下次只复查这几个区域。
  */
 export async function listSwasInstances(): Promise<CloudInstance[]> {
-  try {
-    // 1. 优先查缓存的区域
-    if (swasFoundRegion) {
-      const instances = await querySwasInRegion(swasFoundRegion);
-      if (instances.length > 0) {
-        return instances.map(mapSwasInstance);
-      }
-      swasFoundRegion = null;
-    }
+  const allRegions = await getScanRegions();
+  const cachedHits = [...swasFoundRegions].filter((r) => allRegions.includes(r));
+  const regionsToScan = [
+    ...cachedHits,
+    ...allRegions.filter((r) => !swasFoundRegions.has(r)),
+  ];
 
-    // 2. 查 .env 配置的区域
-    const { getAliyunConfig } = await import("../config.js");
-    const configuredRegion = getAliyunConfig()?.region;
-    if (configuredRegion) {
-      try {
-        const instances = await querySwasInRegion(configuredRegion);
-        if (instances.length > 0) {
-          swasFoundRegion = configuredRegion;
-          logger.info(`SWAS instances found in ${configuredRegion}`);
-          return instances.map(mapSwasInstance);
-        }
-      } catch {
-        // 配置区域可能不支持 SWAS，继续扫描
-      }
-    }
+  logger.info(`SWAS: scanning ${regionsToScan.length} region(s)`);
 
-    // 3. 扫描所有常见区域
-    logger.info("SWAS: scanning all regions for instances...");
-    for (const region of ALIYUN_REGIONS) {
-      if (region === configuredRegion) continue; // 已查过
-      try {
-        const instances = await querySwasInRegion(region);
-        if (instances.length > 0) {
-          swasFoundRegion = region;
-          logger.info(`SWAS instances found in ${region}`);
-          return instances.map(mapSwasInstance);
-        }
-      } catch {
-        // 某些区域不支持 SWAS，跳过
-      }
-    }
+  const settled = await Promise.allSettled(
+    regionsToScan.map((region) => querySwasInRegion(region))
+  );
 
-    // 4. 全部区域都没找到
-    return [];
-  } catch (err) {
-    const e = err as AliyunError;
-    if (e.code === "MODULE_NOT_FOUND" || e.message?.includes("Cannot find module")) {
-      throw new Error(
-        "Alibaba Cloud SWAS SDK not installed. Run: npm install @alicloud/swas-open20200601 @alicloud/openapi-client"
+  const results: CloudInstance[] = [];
+  const hitRegions = new Set<string>();
+
+  settled.forEach((outcome, idx) => {
+    const region = regionsToScan[idx];
+    if (outcome.status === "fulfilled") {
+      if (outcome.value.length > 0) {
+        hitRegions.add(region);
+        results.push(...outcome.value.map((ins) => mapSwasInstance(ins, region)));
+      }
+    } else {
+      logger.warn(
+        `SWAS: region ${region} query failed: ${
+          outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)
+        }`
       );
     }
-    throw new Error(`Failed to list SWAS instances: ${e.message}`);
+  });
+
+  swasFoundRegions = hitRegions;
+
+  if (results.length > 0) {
+    logger.info(`SWAS: found ${results.length} instance(s) in ${[...hitRegions].join(", ")}`);
+  } else {
+    logger.info(`SWAS: no instances found in ${regionsToScan.length} region(s)`);
   }
+
+  return results;
 }
 
 /**
- * 获取轻量应用服务器实例详情
- *
- * 由于 SWAS API 需要按区域查询，会先尝试缓存区域，
- * 再扫描所有区域直到找到匹配的实例
+ * 获取轻量应用服务器实例详情（跨区域查找）
  */
 export async function getSwasInstance(instanceId: string): Promise<CloudInstance | null> {
-  try {
-    // 1. 优先查缓存区域
-    if (swasFoundRegion) {
-      const instances = await querySwasInRegion(swasFoundRegion);
-      const found = instances.find((i) => i.instanceId === instanceId);
-      if (found) return mapSwasInstance(found);
+  const allRegions = await getScanRegions();
+  const ordered = [
+    ...[...swasFoundRegions],
+    ...allRegions.filter((r) => !swasFoundRegions.has(r)),
+  ];
+
+  const settled = await Promise.allSettled(
+    ordered.map((region) => querySwasInRegion(region))
+  );
+
+  for (let i = 0; i < settled.length; i++) {
+    const outcome = settled[i];
+    if (outcome.status !== "fulfilled") continue;
+    const found = outcome.value.find((item) => item.instanceId === instanceId);
+    if (found) {
+      swasFoundRegions.add(ordered[i]);
+      logger.info(`SWAS instance ${instanceId} found in ${ordered[i]}`);
+      return mapSwasInstance(found, ordered[i]);
     }
-
-    // 2. 扫描所有区域
-    const { getAliyunConfig } = await import("../config.js");
-    const configuredRegion = getAliyunConfig()?.region;
-    const regionsToScan = [configuredRegion, ...ALIYUN_REGIONS.filter((r) => r !== configuredRegion)];
-
-    for (const region of regionsToScan) {
-      if (!region) continue;
-      try {
-        const instances = await querySwasInRegion(region);
-        const found = instances.find((i) => i.instanceId === instanceId);
-        if (found) {
-          swasFoundRegion = region;
-          return mapSwasInstance(found);
-        }
-      } catch {
-        // 跳过不支持的区域
-      }
-    }
-
-    return null;
-  } catch (err) {
-    const e = err as AliyunError;
-    throw new Error(`Failed to get SWAS instance ${instanceId}: ${e.message}`);
   }
+
+  return null;
 }
