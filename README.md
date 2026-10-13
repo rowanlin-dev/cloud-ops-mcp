@@ -6,7 +6,7 @@
 
 ## 版本
 
-- 当前版本：**v1.0.0**（详见 [CHANGELOG.md](CHANGELOG.md)）。
+- 当前版本：**v1.1.0**（详见 [CHANGELOG.md](CHANGELOG.md)）。
 
 ## 文档导航
 
@@ -391,8 +391,14 @@ file_search: 用 grep 搜索文件内容
 ```
 参数: provider(aliyun|tencent|all, 默认all)
 支持:
-  - 阿里云 ECS + SWAS(轻量应用服务器)   ← SWAS 自动扫描多个区域
+  - 阿里云 ECS + SWAS(轻量应用服务器)   ← 两者均自动扫描多个区域
   - 腾讯云 CVM(云服务器) + Lighthouse(轻量应用服务器)
+说明:
+  - 区域扫描顺序：.env 的 ALIBABA_CLOUD_REGIONS（逗号分隔，可选）
+    → DescribeRegions 动态获取账号实际可用区域 → 内置区域表回退
+  - 并发扫描，单区域失败（权限不足/该区域无此产品/超时）不影响其他区域结果
+  - 命中区域会被缓存，后续调用只复查这几个区域
+  - 列表自动分页，单区域超过 50 台不会被截断
 ```
 
 ### cdn_refresh — CDN 缓存刷新（自动化，无需进控制台）
