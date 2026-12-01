@@ -1,136 +1,118 @@
 #!/usr/bin/env node
 /**
  * CloudOps MCP 配置向导 - 后端服务器
- * 全自动模式：通过 Kimi WebBridge 控制浏览器，自动从云控制台读取所有配置信息
- * 用户只需扫码登录，其余全自动
  *
- * v2: 更长等待时间 + 更健壮的 SPA 提取 + 重试 API + 手动回退
+ * 职责：编排「自动读取云控制台配置」的业务流程 + 提供 Web UI 接口
+ * 边界：不自己操作浏览器 —— 一切浏览器动作都经 browser/ 驱动层；
+ *      不写 MCP 连接器逻辑（那是 src/tools/*）
+ * 依赖方：start.cjs（拉起本进程）、web/（前端）
+ *
+ * v3: 浏览器操作下沉到可插拔驱动层，不再强制依赖 Kimi WebBridge
  */
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const net = require('net');
-const { spawn } = require('child_process');
+const browser = require('./browser/index.cjs');
 
 const PORT = 3456;
 const WEB_DIR = path.join(__dirname, 'web');
-const SESSION = 'cloud-ops-auto-config';
 
-// ─── Kimi WebBridge 守护进程调用 ───────────────────────────────────────────
-const DAEMON_HOST = '127.0.0.1';
-const DAEMON_PORT = 10086;
+// ─── 浏览器驱动调用 ───────────────────────────────────────────────────────
+// 保留 browserRequest 这一层，是为了让 40+ 处业务调用只认 action 字符串，
+// 换驱动时业务代码零改动（见 02-系统设计 §2）。
 
-function webbridgeRequest(action, args = {}) {
-  return new Promise((resolve, reject) => {
-    const payload = JSON.stringify({ action, args, session: SESSION });
-    const options = {
-      hostname: DAEMON_HOST,
-      port: DAEMON_PORT,
-      path: '/command',
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(payload)
-      }
-    };
-    const req = http.request(options, (res) => {
-      let data = '';
-      res.on('data', chunk => data += chunk);
-      res.on('end', () => {
-        try {
-          const parsed = JSON.parse(data);
-          // 守护进程返回 {ok:true, data:{...}}，解包 data 给调用方
-          if (parsed.ok && parsed.data !== undefined) {
-            resolve(parsed.data);
-          } else if (parsed.ok) {
-            resolve(parsed);
-          } else {
-            reject(new Error('守护进程错误: ' + JSON.stringify(parsed).substring(0, 300)));
-          }
-        } catch { reject(new Error('守护进程返回非 JSON: ' + data.substring(0, 200))); }
-      });
-    });
-    req.on('error', reject);
-    req.setTimeout(30000, () => { req.destroy(); reject(new Error('守护进程请求超时')); });
-    req.write(payload);
-    req.end();
-  });
+// 驱动在进程内只选一次：中途换驱动等于换登录态，会让用户困惑
+let activeDriver = null;
+let activeDriverName = 'none';
+let activeProbe = null;
+let activeTried = [];
+
+async function ensureDriver() {
+  if (activeDriver) return activeDriver;
+  const picked = await browser.selectDriver({ log: console.log });
+  activeDriver = picked.driver;
+  activeDriverName = picked.name;
+  activeProbe = picked.probe;
+  activeTried = picked.tried || [];
+  console.log(`[browser] 驱动: ${picked.name} / ${picked.probe.state}` +
+    (picked.probe.detail ? ` (${picked.probe.detail})` : ''));
+  return activeDriver;
 }
 
-async function ensureDaemon() {
-  try {
-    await webbridgeRequest('list_tabs', {});
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: e.message };
+/**
+ * 统一的浏览器动作入口。业务代码只认 action 字符串，不认具体驱动。
+ * @param {'list_tabs'|'navigate'|'evaluate'|'snapshot'} action
+ * @param {object} [args]
+ * @returns {Promise<any>} 各驱动的返回结构见 02-系统设计 §2
+ * @throws {Error} 无可用驱动（code=NO_DRIVER）或驱动执行失败（code 可能为
+ *                 PROFILE_LOCKED / NO_BROWSER / MODULE_MISSING）
+ */
+async function browserRequest(action, args = {}) {
+  const driver = await ensureDriver();
+  if (!driver) {
+    const err = new Error('没有可用的浏览器驱动');
+    err.code = 'NO_DRIVER';
+    throw err;
   }
+  return driver.execute(action, args);
 }
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
-// ─── Kimi WebBridge 守护进程：向导内一键启动（0 基础用户免手敲命令）──────────
-// TCP 探测 daemon 是否在监听 10086（不要求扩展已连）
-function tcpProbe(port = DAEMON_PORT, host = DAEMON_HOST, timeout = 1500) {
-  return new Promise((resolve) => {
-    const s = net.connect(port, host);
-    let done = false;
-    const finish = (v) => { if (!done) { done = true; s.destroy(); resolve(v); } };
-    s.setTimeout(timeout, () => finish(false));
-    s.on('connect', () => finish(true));
-    s.on('error', () => finish(false));
-  });
+/** 浏览器状态：只给 UI 两个状态，避免把驱动细节漏到界面上 */
+async function getBrowserStatus() {
+  await ensureDriver();
+  if (!activeDriver) {
+    return {
+      ok: false,
+      state: 'none_available',
+      driver: 'none',
+      label: '没能打开浏览器',
+      detail: activeTried.map(t => `${t.name}:${t.state}`).join(' | '),
+    };
+  }
+  return {
+    ok: true,
+    state: 'ready',
+    driver: activeDriverName,
+    label: `浏览器已就绪（${activeDriverName}）`,
+    detail: (activeProbe && activeProbe.detail) || '',
+  };
 }
 
-// 平台相关 exe 路径（与 start.cjs 保持一致）
-function getWebbridgeExePath() {
-  if (process.platform === 'win32') {
-    const base = process.env.USERPROFILE || process.env.HOME || 'C:\\Users\\12629';
-    return path.join(base, '.kimi-webbridge', 'bin', 'kimi-webbridge.exe');
-  }
-  const home = process.env.HOME || '/root';
-  return path.join(home, '.kimi-webbridge', 'bin', 'kimi-webbridge');
-}
-
-// 启动守护进程并轮询等待就绪（最多 ~10s），供向导“立即启动”按钮调用
-async function startWebbridgeDaemon() {
-  const exe = getWebbridgeExePath();
-  if (!fs.existsSync(exe)) {
-    const cmd = process.platform === 'win32'
-      ? 'irm https://cdn.kimi.com/webbridge/install.ps1 | iex'
-      : 'curl -fsSL https://cdn.kimi.com/webbridge/install.sh | bash';
-    return { ok: false, started: false, reason: 'not_installed', exe,
-      message: 'Kimi WebBridge 未安装，无法自动启动。请先安装：' + cmd };
-  }
-  // 已在运行直接返回
-  if (await tcpProbe()) {
-    return { ok: true, started: false, alreadyRunning: true, message: '守护进程已在运行' };
-  }
+/**
+ * 自动获取前的可用性预检。
+ * 不只查驱动是否存在，还要真的 list_tabs —— 浏览器的启动失败
+ * （profile 被占用、二进制缺失）只有真正拉起时才会暴露。
+ * @returns {Promise<{ok:boolean, driver?:string, error?:string}>} 不抛异常
+ */
+async function ensureBrowserReady() {
   try {
-    const child = spawn(exe, ['start'], { stdio: 'ignore', windowsHide: true, detached: true });
-    child.on('error', (e) => console.error('[WebBridge] 启动失败:', e.message));
-    // 轮询等待（不阻塞事件循环）
-    for (let i = 0; i < 20; i++) {
-      await sleep(500);
-      if (await tcpProbe()) {
-        return { ok: true, started: true, message: '守护进程已启动' };
-      }
-    }
-    return { ok: false, started: false, reason: 'timeout', message: '守护进程启动超时，请检查日志' };
+    const driver = await ensureDriver();
+    if (!driver) return { ok: false, error: '这台机器上没找到可用的浏览器' };
+    await driver.execute('list_tabs', {});
+    return { ok: true, driver: activeDriverName };
   } catch (e) {
-    return { ok: false, started: false, reason: 'spawn_error', message: e.message };
+    if (e.code === 'PROFILE_LOCKED') {
+      return { ok: false, error: '上次打开的浏览器还开着，关掉它再试一次', code: e.code };
+    }
+    return { ok: false, error: e.message, code: e.code };
   }
 }
 
-// 守护进程状态（区分：未运行 / 已运行但扩展未连 / 就绪）
-async function getDaemonStatus() {
-  const running = await tcpProbe();
-  if (!running) return { ok: false, running: false, extensionConnected: false, state: 'daemon_down' };
+/**
+ * 「打开浏览器」按钮：真正拉起浏览器窗口，让用户在点「自动获取」之前
+ * 就能看到窗口并完成扫码登录。失败时抛 Error，由路由层转成三要素文案。
+ */
+async function prepareBrowser() {
+  const driver = await ensureDriver();
+  if (!driver) return { ok: false, state: 'none_available' };
   try {
-    await webbridgeRequest('list_tabs', {});
-    return { ok: true, running: true, extensionConnected: true, state: 'ready' };
-  } catch {
-    return { ok: false, running: true, extensionConnected: false, state: 'ext_off' };
+    await driver.execute('list_tabs', {});
+    return { ok: true, state: 'ready', driver: activeDriverName };
+  } catch (e) {
+    return { ok: false, state: e.code === 'PROFILE_LOCKED' ? 'profile_locked' : 'launch_failed', error: e.message };
   }
 }
 
@@ -139,7 +121,7 @@ async function waitForPageLoad(maxWait = 15000, interval = 2000) {
   const startTime = Date.now();
   while (Date.now() - startTime < maxWait) {
     try {
-      const snap = await webbridgeRequest('snapshot', {});
+      const snap = await browserRequest('snapshot', {});
       const tree = snap.tree || '';
       const url = snap.url || '';
 
@@ -154,7 +136,7 @@ async function waitForPageLoad(maxWait = 15000, interval = 2000) {
   }
   // 超时也返回，让调用方决定
   try {
-    const snap = await webbridgeRequest('snapshot', {});
+    const snap = await browserRequest('snapshot', {});
     return { loaded: false, url: snap.url || '', tree: snap.tree || '', snap };
   } catch {
     return { loaded: false, url: '', tree: '' };
@@ -163,7 +145,7 @@ async function waitForPageLoad(maxWait = 15000, interval = 2000) {
 
 // ─── 通用：检测是否需要登录 ─────────────────────────────────────────────────
 async function checkLoginNeeded() {
-  const r = await webbridgeRequest('snapshot', {});
+  const r = await browserRequest('snapshot', {});
   const tree = r.tree || '';
   const url = r.url || '';
 
@@ -192,7 +174,7 @@ async function checkLoginNeeded() {
 // ─── 阿里云：自动读取 ECS 实例列表 ──────────────────────────────────────────
 async function autoGetAliyunECS() {
   // 1. 导航到 ECS 控制台
-  const r1 = await webbridgeRequest('navigate', {
+  const r1 = await browserRequest('navigate', {
     url: 'https://ecs.console.aliyun.com/',
     newTab: true,
     group_title: 'CloudOps Auto Config - Aliyun'
@@ -219,7 +201,7 @@ async function autoGetAliyunECS() {
   let bodyPreview = '';
 
   try {
-    const r2 = await webbridgeRequest('evaluate', {
+    const r2 = await browserRequest('evaluate', {
       code: `(() => {
         const instances = [];
 
@@ -307,7 +289,7 @@ async function autoGetAliyunECS() {
   // 策略 B: 如果 evaluate 没找到，尝试从 snapshot tree 提取 IP
   if (instances.length === 0 && rawIPs.length === 0) {
     try {
-      const snap = await webbridgeRequest('snapshot', {});
+      const snap = await browserRequest('snapshot', {});
       const tree = snap.tree || '';
       const treeIPs = tree.match(/\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b/g);
       if (treeIPs) {
@@ -333,7 +315,7 @@ async function autoGetAliyunECS() {
 // ─── 阿里云：自动读取 SWAS 轻量应用服务器列表 ───────────────────────────────
 async function autoGetAliyunSWAS() {
   // SWAS 控制台 - 实例列表页
-  const r1 = await webbridgeRequest('navigate', {
+  const r1 = await browserRequest('navigate', {
     url: 'https://swas.console.aliyun.com/',
     newTab: false
   });
@@ -356,7 +338,7 @@ async function autoGetAliyunSWAS() {
   let detectedRegion = '';
 
   try {
-    const r2 = await webbridgeRequest('evaluate', {
+    const r2 = await browserRequest('evaluate', {
       code: `(() => {
         const instances = [];
 
@@ -437,7 +419,7 @@ async function autoGetAliyunSWAS() {
   // 策略 B: snapshot 提取
   if (instances.length === 0 && rawIPs.length === 0) {
     try {
-      const snap = await webbridgeRequest('snapshot', {});
+      const snap = await browserRequest('snapshot', {});
       const tree = snap.tree || '';
       const treeIPs = tree.match(/\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b/g);
       if (treeIPs) {
@@ -462,9 +444,9 @@ async function autoGetAliyunSWAS() {
 // ─── 通用：检测「建议使用 RAM/子账号」确认弹窗 ───────────────────────────────
 async function detectConfirmDialog(signals) {
   try {
-    const snap = await webbridgeRequest('snapshot', {});
+    const snap = await browserRequest('snapshot', {});
     const tree = (snap.tree || '') + ' ' + (snap.url || '');
-    const r = await webbridgeRequest('evaluate', {
+    const r = await browserRequest('evaluate', {
       code: `(() => {
         const sel = '[role="dialog"], .next-dialog, .ant-modal, [class*="modal"], [class*="Modal"], [class*="dialog"], [class*="Dialog"]';
         const dlg = document.querySelector(sel);
@@ -544,14 +526,14 @@ const TENCENT_CAM_POLICY = JSON.stringify({
 async function autoCreateAliyunRAMUser() {
   const USER = 'cloud-ops-mcp';
   console.log('[RAM] 检测到「建议使用 RAM 用户」，转入创建/复用子用户流程');
-  let r = await webbridgeRequest('navigate', { url: 'https://ram.console.aliyun.com/users', newTab: false });
+  let r = await browserRequest('navigate', { url: 'https://ram.console.aliyun.com/users', newTab: false });
   if (!r.success) return { needManual: true, message: '无法打开 RAM 用户页', ramUser: USER };
   await waitForPageLoad(12000, 2000);
   if ((await checkLoginNeeded()).needLogin) return { needManual: true, platform: 'aliyun', message: '请先扫码登录阿里云' };
   await sleep(2000);
 
   // ── 幂等：检查子用户是否已存在，存在则复用，避免重复创建（CreateUser 同名会报错）──
-  const existCheck = await webbridgeRequest('evaluate', {
+  const existCheck = await browserRequest('evaluate', {
     code: `(() => {
       const rows = Array.from(document.querySelectorAll('tr, [class*="row"], li, [class*="item"]'));
       const hit = rows.find(x => (x.innerText || '').includes('${USER}'));
@@ -567,7 +549,7 @@ async function autoCreateAliyunRAMUser() {
   console.log('[RAM] 子用户 ' + USER + (userExists ? ' 已存在 → 复用' : ' 不存在 → 创建'));
 
   if (!userExists) {
-    let clicked = await webbridgeRequest('evaluate', {
+    let clicked = await browserRequest('evaluate', {
       code: `(() => {
         const btns = Array.from(document.querySelectorAll('button, a[role="button"], [class*="btn"]'));
         const t = btns.find(b => b.innerText && (b.innerText.includes('创建用户') || b.innerText.includes('Create User')));
@@ -580,7 +562,7 @@ async function autoCreateAliyunRAMUser() {
       return { needManual: true, message: '未在 RAM 用户页找到「创建用户」按钮，已生成 MANUAL_STEPS.md', ramUser: USER };
     }
     await sleep(2500);
-    await webbridgeRequest('evaluate', {
+    await browserRequest('evaluate', {
       code: `(() => {
         const inputs = Array.from(document.querySelectorAll('input'));
         const nameInput = inputs.find(i => /user|用户名|名称|name/i.test(i.placeholder || i.name || '')) || inputs[0];
@@ -591,7 +573,7 @@ async function autoCreateAliyunRAMUser() {
       })()`
     });
     await sleep(1000);
-    await webbridgeRequest('evaluate', {
+    await browserRequest('evaluate', {
       code: `(() => { const b = Array.from(document.querySelectorAll('button')).find(x => /确定|确认|OK|Confirm/.test(x.innerText || '')); if (b) b.click(); })()`
     });
     await sleep(2000);
@@ -599,9 +581,9 @@ async function autoCreateAliyunRAMUser() {
     // 已存在 → 点击行已进详情页；保险起见确保停留在子用户详情页
     await sleep(2000);
     try {
-      const cur = await webbridgeRequest('evaluate', { code: `(() => ({ url: location.href }))()` });
+      const cur = await browserRequest('evaluate', { code: `(() => ({ url: location.href }))()` });
       if (!cur.value || !/cloud-ops-mcp/.test(cur.value.url || '')) {
-        await webbridgeRequest('navigate', { url: 'https://ram.console.aliyun.com/users/' + encodeURIComponent(USER), newTab: false });
+        await browserRequest('navigate', { url: 'https://ram.console.aliyun.com/users/' + encodeURIComponent(USER), newTab: false });
         await waitForPageLoad(10000, 2000);
         await sleep(1500);
       }
@@ -614,7 +596,7 @@ async function autoCreateAliyunRAMUser() {
   }
 
   // ── 创建 AccessKey ──
-  let akClicked = await webbridgeRequest('evaluate', {
+  let akClicked = await browserRequest('evaluate', {
     code: `(() => { const b = Array.from(document.querySelectorAll('button, a')).find(x => /创建 AccessKey|Create AccessKey/.test(x.innerText || '')); if (b) { b.click(); return { clicked: true }; } return { clicked: false }; })()`
   });
   await sleep(2500);
@@ -624,7 +606,7 @@ async function autoCreateAliyunRAMUser() {
   }
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const r4 = await webbridgeRequest('evaluate', {
+    const r4 = await browserRequest('evaluate', {
       code: `(() => {
         const sel = '[role="dialog"], .next-dialog, .ant-modal, [class*="modal"]';
         const src = document.querySelector(sel) || document.body;
@@ -662,11 +644,11 @@ async function autoCreateAliyunRAMUser() {
 
 // 清理子用户既有 AccessKey（best-effort，失败不影响主流程）—— 复用场景下避免密钥堆积 / 超过 2 把上限
 async function cleanupAliyunAccessKeys(user) {
-  await webbridgeRequest('navigate', { url: 'https://ram.console.aliyun.com/users/' + encodeURIComponent(user) + '/accesskeys', newTab: false });
+  await browserRequest('navigate', { url: 'https://ram.console.aliyun.com/users/' + encodeURIComponent(user) + '/accesskeys', newTab: false });
   await waitForPageLoad(10000, 2000);
   await sleep(1500);
   for (let pass = 0; pass < 4; pass++) {
-    const del = await webbridgeRequest('evaluate', {
+    const del = await browserRequest('evaluate', {
       code: `(() => {
         const rows = Array.from(document.querySelectorAll('tr, [class*="row"]'));
         for (const row of rows) {
@@ -682,7 +664,7 @@ async function cleanupAliyunAccessKeys(user) {
     if (!del.value || !del.value.deleted) break;
     await sleep(1200);
     // 确认删除弹窗
-    await webbridgeRequest('evaluate', {
+    await browserRequest('evaluate', {
       code: `(() => { const b = Array.from(document.querySelectorAll('button')).find(x => /确定|确认|OK|Confirm/.test(x.innerText||'')); if (b) b.click(); })()`
     });
     await sleep(1500);
@@ -692,16 +674,16 @@ async function cleanupAliyunAccessKeys(user) {
 // 尽力在 RAM 控制台附加最小权限策略；失败不影响返回密钥，仅标记未附加
 async function attachAliyunPolicies(user) {
   try {
-    await webbridgeRequest('navigate', { url: 'https://ram.console.aliyun.com/users/' + encodeURIComponent(user) + '/permissions', newTab: false });
+    await browserRequest('navigate', { url: 'https://ram.console.aliyun.com/users/' + encodeURIComponent(user) + '/permissions', newTab: false });
     await waitForPageLoad(10000, 2000);
     await sleep(1500);
-    const add = await webbridgeRequest('evaluate', {
+    const add = await browserRequest('evaluate', {
       code: `(() => { const b = Array.from(document.querySelectorAll('button, a')).find(x => /新增授权|添加权限|授权/.test(x.innerText || '')); if (b) { b.click(); return { clicked: true }; } return { clicked: false }; })()`
     });
     if (!add.value || !add.value.clicked) return false;
     await sleep(2000);
     const policyNames = ['AliyunECSReadOnlyAccess', 'AliyunSWASReadOnlyAccess', 'AliyunCDNFullAccess', 'AliyunDNSFullAccess'];
-    await webbridgeRequest('evaluate', {
+    await browserRequest('evaluate', {
       code: `(() => {
         const names = ${JSON.stringify(policyNames)};
         const rows = Array.from(document.querySelectorAll('tr, [class*="row"], label'));
@@ -715,7 +697,7 @@ async function attachAliyunPolicies(user) {
       })()`
     });
     await sleep(800);
-    await webbridgeRequest('evaluate', {
+    await browserRequest('evaluate', {
       code: `(() => { const b = Array.from(document.querySelectorAll('button')).find(x => /确定|确认|OK|Confirm/.test(x.innerText || '')); if (b) b.click(); })()`
     });
     await sleep(2000);
@@ -727,13 +709,13 @@ async function attachAliyunPolicies(user) {
 async function autoCreateTencentCAMUser() {
   const USER = 'cloud-ops-mcp';
   console.log('[CAM] 检测到「建议使用子账号」，转入创建子用户流程');
-  let r = await webbridgeRequest('navigate', { url: 'https://console.cloud.tencent.com/cam/user', newTab: false });
+  let r = await browserRequest('navigate', { url: 'https://console.cloud.tencent.com/cam/user', newTab: false });
   if (!r.success) return { needManual: true, message: '无法打开 CAM 用户页', camUser: USER };
   await waitForPageLoad(12000, 2000);
   if ((await checkLoginNeeded()).needLogin) return { needManual: true, platform: 'tencent', message: '请先扫码登录腾讯云' };
   await sleep(2000);
 
-  let clicked = await webbridgeRequest('evaluate', {
+  let clicked = await browserRequest('evaluate', {
     code: `(() => {
       const btns = Array.from(document.querySelectorAll('button, a[role="button"], [class*="btn"]'));
       const t = btns.find(b => b.innerText && (b.innerText.includes('新建用户') || b.innerText.includes('创建用户') || b.innerText.includes('子用户')));
@@ -747,7 +729,7 @@ async function autoCreateTencentCAMUser() {
   }
   await sleep(2500);
 
-  await webbridgeRequest('evaluate', {
+  await browserRequest('evaluate', {
     code: `(() => {
       const subs = Array.from(document.querySelectorAll('button, [role="tab"], label, [class*="tab"]'));
       const sub = subs.find(s => /子用户/.test(s.innerText || ''));
@@ -761,12 +743,12 @@ async function autoCreateTencentCAMUser() {
     })()`
   });
   await sleep(1000);
-  await webbridgeRequest('evaluate', {
+  await browserRequest('evaluate', {
     code: `(() => { const b = Array.from(document.querySelectorAll('button')).find(x => /确定|下一步|OK|Confirm/.test(x.innerText || '')); if (b) b.click(); })()`
   });
   await sleep(2000);
 
-  let akClicked = await webbridgeRequest('evaluate', {
+  let akClicked = await browserRequest('evaluate', {
     code: `(() => { const b = Array.from(document.querySelectorAll('button, a')).find(x => /创建密钥|新建密钥|API密钥/.test(x.innerText || '')); if (b) { b.click(); return { clicked: true }; } return { clicked: false }; })()`
   });
   await sleep(2500);
@@ -776,7 +758,7 @@ async function autoCreateTencentCAMUser() {
   }
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const r4 = await webbridgeRequest('evaluate', {
+    const r4 = await browserRequest('evaluate', {
       code: `(() => {
         const sel = '[role="dialog"], .el-dialog, [class*="modal"], [class*="Modal"]';
         const src = document.querySelector(sel) || document.body;
@@ -808,16 +790,16 @@ async function autoCreateTencentCAMUser() {
 
 async function attachTencentPolicies(user) {
   try {
-    await webbridgeRequest('navigate', { url: 'https://console.cloud.tencent.com/cam/user', newTab: false });
+    await browserRequest('navigate', { url: 'https://console.cloud.tencent.com/cam/user', newTab: false });
     await waitForPageLoad(10000, 2000);
     await sleep(1500);
-    const add = await webbridgeRequest('evaluate', {
+    const add = await browserRequest('evaluate', {
       code: `(() => { const b = Array.from(document.querySelectorAll('button, a')).find(x => /授权|关联策略|添加策略/.test(x.innerText || '')); if (b) { b.click(); return { clicked: true }; } return { clicked: false }; })()`
     });
     if (!add.value || !add.value.clicked) return false;
     await sleep(2000);
     const policyNames = ['QcloudCVMReadOnlyAccess', 'QcloudLighthouseReadOnlyAccess', 'QcloudCDNFullAccess', 'QcloudDNSPodFullAccess'];
-    await webbridgeRequest('evaluate', {
+    await browserRequest('evaluate', {
       code: `(() => {
         const names = ${JSON.stringify(policyNames)};
         const rows = Array.from(document.querySelectorAll('tr, [class*="row"], label'));
@@ -831,7 +813,7 @@ async function attachTencentPolicies(user) {
       })()`
     });
     await sleep(800);
-    await webbridgeRequest('evaluate', {
+    await browserRequest('evaluate', {
       code: `(() => { const b = Array.from(document.querySelectorAll('button')).find(x => /确定|确认|OK|Confirm/.test(x.innerText || '')); if (b) b.click(); })()`
     });
     await sleep(2000);
@@ -842,7 +824,7 @@ async function attachTencentPolicies(user) {
 // ─── 阿里云：自动获取 AccessKey ─────────────────────────────────────────────
 async function autoGetAliyunAK() {
   // 导航到 RAM AK 管理页
-  const r1 = await webbridgeRequest('navigate', {
+  const r1 = await browserRequest('navigate', {
     url: 'https://ram.console.aliyun.com/manage/ak',
     newTab: false
   });
@@ -861,7 +843,7 @@ async function autoGetAliyunAK() {
   await sleep(2000);
 
   // 检测「不建议使用云账号 AccessKey」风险弹窗 → 按用户策略自动转 RAM 子用户流程
-  const cloudAccountDlg = await webbridgeRequest('evaluate', {
+  const cloudAccountDlg = await browserRequest('evaluate', {
     code: `(() => {
       const sels = ['[role="dialog"]', '.next-dialog', '.ant-modal', '[class*="modal"]', '[class*="Modal"]'];
       for (const s of sels) {
@@ -885,7 +867,7 @@ async function autoGetAliyunAK() {
   }
 
   // 先检查页面上是否已有 AccessKey 显示
-  const r2 = await webbridgeRequest('evaluate', {
+  const r2 = await browserRequest('evaluate', {
     code: `(() => {
       const bodyText = document.body.innerText;
       // 查找已有的 AccessKeyId (LTAI 开头，通常 24-30 字符)
@@ -914,7 +896,7 @@ async function autoGetAliyunAK() {
   }
 
   // 尝试点击"创建 AccessKey" 按钮
-  const r3 = await webbridgeRequest('evaluate', {
+  const r3 = await browserRequest('evaluate', {
     code: `(() => {
       const btns = Array.from(document.querySelectorAll('button, a[role="button"], [class*="btn"], [class*="Btn"], span[class*="button"]'));
       // 更广泛的匹配
@@ -960,7 +942,7 @@ async function autoGetAliyunAK() {
   await sleep(2000);
 
   // 尝试点击确认按钮（有些版本需要确认）
-  await webbridgeRequest('evaluate', {
+  await browserRequest('evaluate', {
     code: `(() => {
       const btns = Array.from(document.querySelectorAll('button, [class*="btn"]'));
       const confirmBtn = btns.find(b =>
@@ -976,7 +958,7 @@ async function autoGetAliyunAK() {
 
   // 提取弹窗中的 AK/Secret - 多次尝试
   for (let attempt = 0; attempt < 3; attempt++) {
-    const r4 = await webbridgeRequest('evaluate', {
+    const r4 = await browserRequest('evaluate', {
       code: `(() => {
         // 查找弹窗
         const dialogSelectors = [
@@ -1063,7 +1045,7 @@ async function autoGetAliyunAK() {
 
 // ─── 腾讯云：自动读取 CVM 实例列表 ──────────────────────────────────────────
 async function autoGetTencentCVM() {
-  const r1 = await webbridgeRequest('navigate', {
+  const r1 = await browserRequest('navigate', {
     url: 'https://console.cloud.tencent.com/cvm/instance',
     newTab: true,
     group_title: 'CloudOps Auto Config - Tencent'
@@ -1081,7 +1063,7 @@ async function autoGetTencentCVM() {
   await sleep(3000);
 
   // 提取实例
-  const r2 = await webbridgeRequest('evaluate', {
+  const r2 = await browserRequest('evaluate', {
     code: `(() => {
       const instances = [];
       // 腾讯云表格选择器
@@ -1138,7 +1120,7 @@ async function autoGetTencentCVM() {
   let rawIPs = result.rawIPs || [];
   if (result.instances.length === 0 && rawIPs.length === 0) {
     try {
-      const snap = await webbridgeRequest('snapshot', {});
+      const snap = await browserRequest('snapshot', {});
       const tree = snap.tree || '';
       const treeIPs = tree.match(/\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b/g);
       if (treeIPs) {
@@ -1162,7 +1144,7 @@ async function autoGetTencentCVM() {
 
 // ─── 腾讯云：自动获取 API 密钥 ──────────────────────────────────────────────
 async function autoGetTencentAK() {
-  const r1 = await webbridgeRequest('navigate', {
+  const r1 = await browserRequest('navigate', {
     url: 'https://console.cloud.tencent.com/cam/capi',
     newTab: false
   });
@@ -1178,7 +1160,7 @@ async function autoGetTencentAK() {
   await sleep(2000);
 
   // 检查页面上是否已有密钥
-  const r2 = await webbridgeRequest('evaluate', {
+  const r2 = await browserRequest('evaluate', {
     code: `(() => {
       const bodyText = document.body.innerText;
       const idMatch = bodyText.match(/(AKID[A-Za-z0-9]{13,})/);
@@ -1195,7 +1177,7 @@ async function autoGetTencentAK() {
   }
 
   // 尝试点击"新建密钥"
-  const r3 = await webbridgeRequest('evaluate', {
+  const r3 = await browserRequest('evaluate', {
     code: `(() => {
       const btns = Array.from(document.querySelectorAll('button, a[role="button"], [class*="btn"], [class*="Btn"]'));
       const target = btns.find(b =>
@@ -1230,7 +1212,7 @@ async function autoGetTencentAK() {
 
   // 多次尝试提取
   for (let attempt = 0; attempt < 3; attempt++) {
-    const r4 = await webbridgeRequest('evaluate', {
+    const r4 = await browserRequest('evaluate', {
       code: `(() => {
         const bodyText = document.body.innerText;
         const idMatch = bodyText.match(/(AKID[A-Za-z0-9]{13,})/);
@@ -1292,9 +1274,9 @@ async function autoConfigAliyun(req) {
     } catch {}
   }
 
-  const daemonCheck = await ensureDaemon();
+  const daemonCheck = await ensureBrowserReady();
   if (!daemonCheck.ok) {
-    return { success: false, needDaemon: true, error: 'Kimi WebBridge 守护进程未启动: ' + (daemonCheck.error || '') };
+    return { success: false, needDaemon: true, error: daemonCheck.error || '没能打开浏览器' };
   }
 
   try {
@@ -1390,9 +1372,9 @@ async function autoConfigAliyun(req) {
 
 // ─── 组合：腾讯云全自动配置 ─────────────────────────────────────────────────
 async function autoConfigTencent() {
-  const daemonCheck = await ensureDaemon();
+  const daemonCheck = await ensureBrowserReady();
   if (!daemonCheck.ok) {
-    return { success: false, needDaemon: true, error: 'Kimi WebBridge 守护进程未启动: ' + (daemonCheck.error || '') };
+    return { success: false, needDaemon: true, error: daemonCheck.error || '没能打开浏览器' };
   }
 
   try {
@@ -1833,13 +1815,13 @@ const server = http.createServer(async (req, res) => {
     } else if (req.url === '/api/generate-config' && req.method === 'POST') {
       generateConfig(req, res);
 
-    } else if (req.url === '/api/daemon-status' && req.method === 'GET') {
-      const status = await getDaemonStatus();
+    } else if (req.url === '/api/browser-status' && req.method === 'GET') {
+      const status = await getBrowserStatus();
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(status));
 
-    } else if (req.url === '/api/start-webbridge' && req.method === 'POST') {
-      const result = await startWebbridgeDaemon();
+    } else if (req.url === '/api/prepare-browser' && req.method === 'POST') {
+      const result = await prepareBrowser();
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(result));
 
@@ -1855,9 +1837,9 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`\n${'='.repeat(60)}`);
-  console.log(`  CloudOps MCP - 全自动配置向导 v2`);
+  console.log(`  CloudOps MCP - 配置向导`);
   console.log(`${'='.repeat(60)}`);
-  console.log(`\n  > 浏览器打开:  http://localhost:${PORT}`);
-  console.log(`  > 依赖 Kimi WebBridge 守护进程 (localhost:10086)`);
-  console.log(`  > 启动守护进程: kimi-webbridge.exe start\n`);
+  console.log(`\n  > 在浏览器打开:  http://localhost:${PORT}`);
+  console.log(`  > 自动获取云配置前，向导会自己拉起一个浏览器窗口供你扫码登录`);
+  console.log(`  > 用 CLOUD_OPS_BROWSER=playwright|cdp|webbridge|none 可指定驱动\n`);
 });

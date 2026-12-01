@@ -10,64 +10,71 @@ let configData = {
   deploy: { method: 'git-pull', buildCommand: 'npm install && npm run build', restartCommand: 'pm2 restart app' }
 };
 
-// ─── 守护进程状态渲染 + 一键启动 ──────────────────────────────────────────────
-function updateDaemonStatus(el, data) {
+// ─── 浏览器状态渲染 + 打开浏览器 ──────────────────────────────────────────────
+// 状态只有两种：ready（有驱动可用）/ 其他（只能手填）。
+// 驱动细节（playwright / cdp / webbridge）只在文案里提示，不上主文案。
+function updateBrowserStatus(el, data) {
+  if (!el) return;
   const icon = el.querySelector('.status-icon');
   const text = el.querySelector('.status-text');
   const action = el.querySelector('.status-action');
-  if (data.state === 'ready') {
+
+  if (data && data.state === 'ready') {
     el.className = 'status-bar ok';
     icon.textContent = 'OK';
-    text.textContent = 'Kimi WebBridge 守护进程已就绪';
-    if (action) action.innerHTML = '';
-  } else if (data.state === 'daemon_down') {
+    text.textContent = '浏览器已就绪（' + (data.driver || '内置') + '）· 首次会自动弹出窗口，扫码登录一次即可记住';
+    if (action) action.innerHTML = '<button class="btn-start-daemon" onclick="prepareBrowser()">打开浏览器</button>';
+  } else {
     el.className = 'status-bar error';
     icon.textContent = '!';
-    text.textContent = 'Kimi WebBridge 守护进程未启动（点击右侧按钮自动启动）';
-    if (action) action.innerHTML = '<button id="btn-start-webbridge" class="btn-start-daemon" onclick="startWebbridge()">立即启动</button>';
-  } else { // ext_off
-    el.className = 'status-bar warn';
-    icon.textContent = '!';
-    text.textContent = '守护进程已运行，但浏览器扩展未连接（请确认 Chrome 中 Kimi WebBridge 扩展已启用）';
+    text.textContent = '自动获取不可用（这台机器上没找到可用的浏览器）· 下方表单可直接手动填写';
     if (action) action.innerHTML = '';
+    revealManualConfig();
   }
 }
 
-async function startWebbridge() {
-  const btn = document.getElementById('btn-start-webbridge');
-  const statusEl = document.getElementById('daemon-status');
-  if (btn) { btn.disabled = true; btn.textContent = '启动中...'; }
+// 自动获取走不通时，必须让「下方表单」真的在下方 ——
+// config-preview 默认是隐藏的，只在自动配置流程里才展开。
+function revealManualConfig() {
+  const preview = document.getElementById('config-preview');
+  if (preview && preview.style.display === 'none') preview.style.display = 'block';
+}
+
+async function prepareBrowser() {
+  const statusEl = document.getElementById('browser-status');
+  const btn = statusEl ? statusEl.querySelector('.status-action button') : null;
+  if (btn) { btn.disabled = true; btn.textContent = '打开中...'; }
   try {
-    await fetch('/api/start-webbridge', { method: 'POST' });
-    // 轮询状态直到就绪/扩展未连/超时
+    await fetch('/api/prepare-browser', { method: 'POST' });
+    // 轮询状态：浏览器启动可能要几秒（首次还要创建配置目录）
     for (let i = 0; i < 12; i++) {
       await new Promise(r => setTimeout(r, 500));
-      const s = await (await fetch('/api/daemon-status')).json();
-      if (s.state === 'ready' || s.state === 'ext_off') {
-        updateDaemonStatus(statusEl, s);
+      const s = await (await fetch('/api/browser-status')).json();
+      if (s.state === 'ready') {
+        updateBrowserStatus(statusEl, s);
         return;
       }
     }
-    const s2 = await (await fetch('/api/daemon-status')).json();
-    updateDaemonStatus(statusEl, s2);
+    const s2 = await (await fetch('/api/browser-status')).json();
+    updateBrowserStatus(statusEl, s2);
   } catch (e) {
-    if (btn) { btn.disabled = false; btn.textContent = '立即启动'; }
-    alert('启动失败: ' + e.message);
+    if (btn) { btn.disabled = false; btn.textContent = '打开浏览器'; }
+    alert('没能打开浏览器（' + e.message + '）。可以直接在下方手动填写配置，填完保存即可。');
   }
 }
 
-// ─── 页面加载时检查守护进程 ──────────────────────────────────────────────────
+// ─── 页面加载时检查浏览器 ────────────────────────────────────────────────────
 (async function init() {
-  const statusEl = document.getElementById('daemon-status');
+  const statusEl = document.getElementById('browser-status');
   try {
-    const res = await fetch('/api/daemon-status');
+    const res = await fetch('/api/browser-status');
     const data = await res.json();
-    updateDaemonStatus(statusEl, data);
-    // 自愈轮询：每 5s 重新检查，自动从“未启动/扩展未连”恢复为就绪
+    updateBrowserStatus(statusEl, data);
+    // 自愈轮询：每 5s 重新检查
     setInterval(async () => {
       try {
-        const s = await (await fetch('/api/daemon-status')).json();
-        updateDaemonStatus(statusEl, s);
+        const s = await (await fetch('/api/browser-status')).json();
+        updateBrowserStatus(statusEl, s);
       } catch (_) {}
     }, 5000);
   } catch (e) {
@@ -174,14 +181,14 @@ async function startAutoConfig(platform) {
       return;
     }
 
-    // 需要守护进程
+    // 浏览器没打开：顶部状态条会给出原因与下一步
     if (data.needDaemon) {
-      log('Kimi WebBridge 守护进程未启动！可点击顶部「立即启动」按钮自动拉起', 'error');
-      setStep(1, 'error', '守护进程未启动');
-      // 重新渲染状态条，确保显示“立即启动”按钮
+      log(data.error || '没能打开浏览器', 'error');
+      log('可以点右上角「打开浏览器」重试；如果一直打不开，直接在下方手动填写配置也可以。', 'warn');
+      setStep(1, 'error', '浏览器未就绪');
       try {
-        const s = await (await fetch('/api/daemon-status')).json();
-        updateDaemonStatus(document.getElementById('daemon-status'), s);
+        const s = await (await fetch('/api/browser-status')).json();
+        updateBrowserStatus(document.getElementById('browser-status'), s);
       } catch (_) {}
       document.getElementById('btn-aliyun').disabled = false;
       document.getElementById('btn-tencent').disabled = false;
@@ -336,7 +343,7 @@ function processResult(data) {
     log('配置失败: ' + (data.error || '未知错误'), 'error');
     if (data.stack) log('调用栈: ' + data.stack.substring(0, 300), 'error');
     if (data.needDaemon) {
-      log('请先启动 Kimi WebBridge: kimi-webbridge.exe start', 'warn');
+      log('浏览器没打开，自动获取用不了；手动填写同样有效。', 'warn');
     }
     setStep(1, 'error', '失败');
   }
