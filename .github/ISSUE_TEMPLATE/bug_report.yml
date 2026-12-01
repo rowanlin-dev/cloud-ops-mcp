@@ -1,0 +1,99 @@
+name: 🐛 Bug report
+description: Something is broken — a tool errors out, returns wrong data, or the server won't start.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Before pasting logs, replace every credential and real IP with a placeholder** (`<ACCESS_KEY_ID>`, `<SERVER_IP>`). This is a public issue.
+
+  - type: input
+    id: version
+    attributes:
+      label: CloudOps MCP version / commit
+      description: From `package.json` or `git rev-parse --short HEAD`
+      placeholder: "v1.1.1 / 14b0d78"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: client
+    attributes:
+      label: Which MCP client are you using?
+      options:
+        - WorkBuddy
+        - Claude Code
+        - Cursor
+        - Cline
+        - Windsurf
+        - Continue
+        - Codex CLI
+        - Hermes Agent
+        - Cherry Studio
+        - Other (write it in the description)
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: Node.js version & OS
+      placeholder: "Node v20.11.0 on Windows 11 / Ubuntu 24.04"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: tool
+    attributes:
+      label: Which tool is involved?
+      options:
+        - server_exec
+        - server_info / server_list / server_add
+        - deploy_project / deploy_status
+        - db_query / db_list_tables / db_list_databases
+        - file_list / file_read / file_write / file_search
+        - cloud_list_instances / cloud_instance_info
+        - dns_* (DNSPod)
+        - cdn_refresh / cdn_task_status / cdn_list_domains
+        - config wizard (npm run config)
+        - server startup / registration
+        - not tool-specific
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Call `server_exec` with server="my-server", command="docker ps"
+        2. Server returns ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour + sanitised logs
+      description: Paste the tool output, the server log, or the stderr. Redact secrets first.
+      render: shell
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I removed all credentials, tokens, private keys and real IPs from this report.
+          required: true
+        - label: I searched existing issues before opening this one.
+          required: true

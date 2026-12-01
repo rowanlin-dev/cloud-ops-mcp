@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 🔒 Report a security vulnerability
+    url: https://github.com/rowanlin-dev/cloud-ops-mcp/security/advisories/new
+    about: Please report security issues privately, not as a public issue. See SECURITY.md.
+  - name: 📖 Operations playbooks (P1–P8)
+    url: https://github.com/rowanlin-dev/cloud-ops-mcp/blob/main/OPERATIONS.md
+    about: Manual console procedures — getting API keys, uploading SSH keys, NOPASSWD sudo, CDN origin changes.

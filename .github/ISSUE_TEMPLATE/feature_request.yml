@@ -1,0 +1,62 @@
+name: ✨ Feature request
+description: Propose a new tool, a new cloud provider, or an improvement to an existing tool.
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please lead with the **scenario** — what you're trying to get done and what's blocking you. The proposed tool signature comes second; it's easier to agree on the shape of an API once the problem is clear.
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Scenario — what are you trying to accomplish?
+      description: The real task, in the words you'd use to your AI assistant.
+      placeholder: |
+        I want my agent to rotate the CDN origin between two buckets without me opening the console.
+        Today `cdn_refresh` can purge the cache but not change the origin.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed tool / change
+      description: A name, the input parameters, and what it should return. Rough is fine.
+      placeholder: |
+        `cdn_set_origin(domain, originType, origins[])`
+        → returns the new origin config
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - New tool (server / deploy / database / file)
+        - New tool (cloud / DNS / CDN)
+        - New cloud provider
+        - Config wizard
+        - Safety / audit
+        - Docs
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered
+      description: Existing tool + manual step? Official SDK directly? Another MCP server? Why isn't that good enough?
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: offer
+    attributes:
+      label: Would you like to implement it?
+      options:
+        - label: I'm willing to open a PR for this (see CONTRIBUTING.md — docs/designs first for non-trivial features).
+          required: false
