@@ -1,5 +1,33 @@
 # 更新记录
 
+## [1.1.1] - 2026-12-01
+
+安全增强 + 仓库工程化。核心是给 `server_exec` 补上「危险命令拦截 + 全量审计」，让 AI 拿到远程执行权后有一道可追溯的护栏。
+
+### 新增
+
+- **危险命令拦截**（`src/utils/audit.ts`）：`server_exec` 在真正执行前先做模式评估，命中高危命令（`rm -rf /`、`dd of=/dev/*`、`mkfs*`、`shutdown` / `reboot`、fork 炸弹、`chmod -R 777 /` 等）时**直接拒绝**并返回原因与建议，需显式传 `force: true` 才放行。
+- **命令审计日志**：每次远程命令执行 —— **包括被拦截的** —— 追加写入 `~/.cloud-ops-mcp/audit.log`（JSONL），记录时间戳、服务器名、命令、判定等级、是否强制放行、退出码、耗时。可追溯「AI 到底在我机器上干了什么」。
+- **自检脚本** `src/test-audit.ts`：23 个用例覆盖危险/安全/边界命令，`npx tsx src/test-audit.ts` 一键校验拦截规则未被改坏。
+- **`docs/designs/` 设计文档体系**：建立迭代目录规范（`YYYYMMDD-<feat|fix|refactor|audit>-<topic>/`），本次命令审计迭代为首个落地案例。
+- **工程化文件**：补齐 `LICENSE`（MIT，此前 README 声明但仓库无文件，GitHub 识别不到许可证）、`CONTRIBUTING.md`、`SECURITY.md`（含威胁模型）、issue 模板（bug / feature，强制提醒脱敏）。
+- **README 重写首屏**：badges、中英双语价值主张、英文 TL;DR、与「手动 SSH / 云控制台 / 官方 MCP」的对比表、9 个客户端的接入矩阵、目录导航；修正 `git clone <your-repo-url>` 占位符。
+
+### 变更
+
+- `server_exec` 新增可选参数 `force`（默认 `false`）。**注意：这是行为变更** —— 此前任意命令直接执行，现在高危命令需显式放行。
+- `.gitignore` 增加 `scripts/`（私有一次性脚本，含个人域名，不入库）。
+
+### 修复
+
+- README「一键安装」段落的克隆地址为占位符 `<your-repo-url>`，照抄会失败。
+
+### 已知限制
+
+- 命令拦截是**基于模式的启发式**，不是沙箱：能被 `force: true` 绕过，也无法覆盖所有破坏性命令的变形。它是安全带，不是监狱。详见 [`SECURITY.md`](./.github/SECURITY.md) 的威胁模型。
+
+---
+
 ## [1.1.0] - 2026-10-13
 
 修复 ECS 单区域缺陷 + 5 个连带问题。起因是新增一台 cn-shenzhen 的 ECS 后 `cloud_list_instances` 完全列不出来。

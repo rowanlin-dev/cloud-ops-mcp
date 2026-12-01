@@ -1,22 +1,162 @@
 # CloudOps MCP Server
 
-统一云运维 MCP (Model Context Protocol) 服务器，让 AI Agent 具备**全栈云运维能力**。
+**让 AI Agent 真正能运维你的云服务器 —— 阿里云 + 腾讯云，一个连接器。**
 
-一个 MCP Server 同时管理阿里云 + 腾讯云，覆盖**服务器管理、项目部署、数据库查询、文件操作、云实例查询、DNS/CDN 管理** 6 大场景，**26 个工具**。
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Node](https://img.shields.io/badge/Node-%E2%89%A5%2018-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![MCP](https://img.shields.io/badge/MCP-Model%20Context%20Protocol-6f42c1)](https://modelcontextprotocol.io/)
+![Tools](https://img.shields.io/badge/tools-26-ff6b35)
+[![Alibaba Cloud](https://img.shields.io/badge/Alibaba%20Cloud-ECS%20%2B%20SWAS-ff6a00)](https://www.aliyun.com/)
+[![Tencent Cloud](https://img.shields.io/badge/Tencent%20Cloud-CVM%20%2B%20Lighthouse-0052d9)](https://cloud.tencent.com/)
+[![GitHub stars](https://img.shields.io/github/stars/rowanlin-dev/cloud-ops-mcp?style=social)](https://github.com/rowanlin-dev/cloud-ops-mcp/stargazers)
+[![Last commit](https://img.shields.io/github/last-commit/rowanlin-dev/cloud-ops-mcp)](https://github.com/rowanlin-dev/cloud-ops-mcp/commits/main)
+
+> **一个 MCP Server，同时管理阿里云 + 腾讯云**：SSH 远程执行、项目部署、MySQL 查询、远程文件、ECS/SWAS/CVM/Lighthouse 实例、DNSPod 解析、CDN 刷新 —— **26 个工具**，注册一次，Claude Code / Cursor / Cline / WorkBuddy 等任意 MCP 客户端通用。
+>
+> **One MCP server for both Alibaba Cloud and Tencent Cloud.** 26 tools covering SSH execution, project deployment, MySQL queries, remote files, instance inventory (ECS / SWAS / CVM / Lighthouse), DNSPod and CDN — register once, works with any MCP-compatible client.
+
+---
+
+## <a id="english"></a>English TL;DR
+
+CloudOps MCP Server is a [Model Context Protocol](https://modelcontextprotocol.io/) server that gives AI agents **real operational control** over cloud infrastructure — Alibaba Cloud and Tencent Cloud, in one connector.
+
+Instead of you copying console instructions back and forth, you say *"check disk usage on my Guangzhou server"* or *"deploy the latest commit to prod and purge the CDN"*, and the agent executes it over **SSH** and the **cloud APIs**.
+
+**26 tools across six domains:**
+
+| Domain | What the agent can do |
+|--------|----------------------|
+| **Server** | run shell commands, read system info (CPU / memory / disk), register hosts at runtime |
+| **Deploy** | `git pull` → build → restart, Docker, or your own shell script |
+| **Database** | query MySQL (optionally through an SSH tunnel), list databases and tables |
+| **Files** | list / read / write / grep remote files |
+| **Cloud** | inventory Alibaba Cloud **ECS + SWAS** and Tencent Cloud **CVM + Lighthouse**, multi-region |
+| **DNS & CDN** | DNSPod record CRUD, CDN domain list, cache purge, purge task polling |
+
+**Quick start (English):**
+
+```bash
+git clone https://github.com/rowanlin-dev/cloud-ops-mcp.git
+cd cloud-ops-mcp
+npm install
+cp .env.example .env     # fill in at least one SSH server + your cloud keys
+```
+
+Then register the server — client snippets for Claude Code / Cursor / Cline / Windsurf / Continue / Codex CLI / WorkBuddy are in [Supported clients](#clients). A full Chinese walkthrough follows below.
+
+**Built-in safety:** `server_exec` blocks destructive patterns (`rm -rf /`, `dd of=/dev/*`, `mkfs`, `shutdown`, fork bombs) unless explicitly forced, and appends **every** command — including blocked ones — to `~/.cloud-ops-mcp/audit.log`. Read the [threat model](./.github/SECURITY.md) before giving it production credentials.
+
+---
+
+## <a id="why"></a>为什么需要它 / Why another MCP server
+
+AI 已经会写代码、会查文档，但一到「把东西真正跑到服务器上」就断了 —— 它只能**告诉你**该敲什么命令，然后你自己复制粘贴进终端。
+
+| 你的痛点 | 通常的解法 | 这里的结果 |
+|---------|-----------|-----------|
+| 「AI 让我执行 5 条命令，我得挨个复制粘贴、再回贴输出」 | 手动来回 | AI 直接 `server_exec` 执行并把输出回读进上下文 |
+| 「改完代码要在阿里云和腾讯云两台机器上分别部署」 | 开两个控制台 + 两个终端 | 一个连接器，`deploy_project` 对任意已注册主机 |
+| 「刷个 CDN 缓存要登控制台点 4 层菜单」 | 手动 | `cdn_refresh` 一句话完成，`cdn_task_status` 查进度 |
+| 「只有轻量应用服务器（SWAS / Lighthouse），官方 MCP 覆盖不到」 | 忍着 | ECS、CVM **和**轻量服务器一起扫描 |
+| 「让 AI 执行任意命令，心里没底」 | 不敢用 | 危险命令默认拦截 + 全量审计日志 |
+
+## <a id="compare"></a>对比：为什么不直接用 SSH / 云控制台 / 官方 MCP
+
+| 能力 | 手动 SSH | 云控制台 | 各家官方 MCP | **CloudOps MCP** |
+|------|:--------:|:--------:|:------------:|:----------------:|
+| AI 能直接执行并回读结果 | ❌ 需人工搬运 | ❌ | ✅ | ✅ |
+| 跨云（阿里云 + 腾讯云）统一 | ⚠️ 心智切换 | ❌ 两套控制台 | ❌ 各管自家 | ✅ 一个连接器 |
+| SSH / 部署 / MySQL / 远程文件 | ✅ 手写命令 | ⚠️ 部分 | ❌ 多为只读运维 API | ✅ 26 个工具覆盖 |
+| DNS 解析 + CDN 刷新 | ❌ 得进控制台 | ✅ 手动 | ⚠️ 覆盖不一 | ✅ 工具化，不开控制台 |
+| 轻量应用服务器（SWAS / Lighthouse） | ✅ | ✅ | ⚠️ 覆盖不一 | ✅ 与 ECS / CVM 一并支持 |
+| 危险命令拦截 + 审计日志 | ❌ | — | 视实现 | ✅ 内置 |
+| 零代码接入（无需写 SDK 调用） | — | — | ✅ | ✅ |
+
+> 定位差异：官方 MCP 追求**云 API 覆盖面**，本项目追求**个人站长 / 小团队的真实运维闭环** —— 从「跑一条命令」到「部署 + 刷 CDN + 查库」都在一个连接器里完成。
+
+### <a id="demo"></a>一次真实会话长什么样
+
+不列功能清单，直接看 AI 拿到这 26 个工具后**实际会做什么**：
+
+```text
+你：把 dev 分支最新代码部署到广州那台轻量服务器，然后刷新 CDN
+
+AI：先确认服务器和项目路径。
+  → server_info(server="lighthouse-gz")
+  → server_exec(server="lighthouse-gz", command="ls -la /data/www/myapp")
+
+AI：开始部署。
+  → deploy_project(server="lighthouse-gz", projectPath="/data/www/myapp",
+                   method="git-pull", branch="dev",
+                   buildCommand="npm ci && npm run build",
+                   restartCommand="pm2 restart myapp")
+  ✓ 拉取 3 个 commit · 构建 42s · 重启成功（pid 28471）
+
+AI：部署完成，刷新 CDN。
+  → cdn_refresh(urls=["https://example.com/", "https://example.com/index.html"], type="url")
+  → cdn_task_status(taskId="...")
+  ✓ 任务状态 done（耗时 23s）
+
+AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓存已刷新。
+```
+
+整个过程中**没有一次「请把这段命令复制到终端执行」** —— 这是它和「AI 帮你写命令」的本质区别。
+
+
+## <a id="clients"></a>支持的 AI 客户端
+
+任何支持 **stdio 传输的第三方 MCP** 的客户端都能接入。以下是已实测 / 已支持的：
+
+| 客户端 | 接入方式 | 配置位置 |
+|--------|---------|---------|
+| **Claude Code** | 一条命令 | `claude mcp add --transport stdio cloud-ops -- npx tsx <路径>/src/index.ts` |
+| **Cursor** | 编辑 JSON | `~/.cursor/mcp.json`（全局）或 `<项目>/.cursor/mcp.json` |
+| **Cline**（VS Code 扩展） | 编辑 JSON | VS Code 侧栏 Cline → MCP Servers → Configure |
+| **Windsurf** | 编辑 JSON | `~/.codeium/windsurf/mcp_config.json` |
+| **Continue** | 编辑 JSON | `~/.continue/config.json` → `mcpServers` |
+| **Codex CLI** | 编辑 TOML | `~/.codex/config.toml` |
+| **WorkBuddy** | 编辑 JSON | `~/.workbuddy/mcp.json` |
+| **Hermes Agent** | 编辑 YAML | `~/.hermes/config.yaml` |
+| **Cherry Studio** | 图形界面 | 设置 → MCP 服务器 → 添加（类型 STDIO，命令 `npx`） |
+
+> 具体配置片段见下方 [各客户端注册方式](#各客户端注册方式)。
+
+> Windows 路径示例：`E:/dev/cloud-ops-mcp/src/index.ts`；Linux / macOS：`/home/user/cloud-ops-mcp/src/index.ts`。`.env` 按**源码路径**自动加载，与启动目录无关。
+
+---
+
+## 目录
+
+- [English TL;DR](#english) · [为什么需要它](#why) · [对比替代方案](#compare) · [真实会话示例](#demo) · [支持的客户端](#clients)
+- [版本](#版本) · [文档导航](#文档导航)
+- [工具总览（26 个）](#tools)
+- [一键安装（复制粘贴给 AI）](#quick-install)
+- [手动安装](#manual-install) · [配置向导](#wizard)
+- [架构](#架构) · [项目结构](#项目结构) · [工具详解](#工具详解)
+- [常见使用场景](#常见使用场景) · [支持的云平台](#支持的云平台)
+- [操作理念](#philosophy) · [安全特性](#安全特性)
+- [扩展指南](#扩展指南) · [贡献](#contributing) · [许可证](#许可证)
+
+---
 
 ## 版本
 
-- 当前版本：**v1.1.0**（详见 [CHANGELOG.md](CHANGELOG.md)）。
+- 当前版本：**v1.1.1**（详见 [CHANGELOG.md](CHANGELOG.md)）。
+- 维护状态：个人维护（single maintainer），以真实生产运维场景驱动迭代；issue / PR 欢迎，安全披露流程见 [SECURITY.md](./.github/SECURITY.md)。
 
 ## 文档导航
 
 - **README.md（本文件）**：连接器总文档 —— 工具清单、**一键安装（复制粘贴给 AI）**、手动安装、配置向导、架构、工具详解、扩展指南。
 - **OPERATIONS.md**：真实运维 Playbook（P1–P8），沉淀「获取密钥 / 上传 SSH 公钥 / 建立 NOPASSWD sudo / CDN 改源站」等「目标 + 流程」式实操手册。需要手动操作云控制台时优先查它。
 - **CHANGELOG.md**：版本更新记录。
+- **CONTRIBUTING.md**：贡献指南 —— 环境搭建、加工具 / 加云平台的步骤、提交规范。
+- **SECURITY.md**：安全策略与威胁模型 —— **给生产凭据前建议先读**。
 
 ---
 
-## 工具总览（26 个）
+## <a id="tools"></a>工具总览（26 个）
 
 | 模块 | 工具 | 说明 |
 |------|------|------|
@@ -27,7 +167,7 @@
 | 云平台 | `cloud_list_instances`, `cloud_instance_info` | 阿里云 ECS + SWAS(轻量) + 腾讯云 CVM + **Lighthouse(轻量)** |
 | DNS/CDN | `dns_list_domains`, `dns_list_records`, `dns_create_record`, `dns_delete_record`, `cdn_list_domains`, `cdn_refresh`, `cdn_task_status` | 腾讯云 DNSPod 解析 + CDN 加速域名/缓存刷新/**刷新任务进度查询** |
 
-## 一键安装（复制粘贴给 AI）⭐ 推荐
+## <a id="quick-install"></a>一键安装（复制粘贴给 AI）⭐ 推荐
 
 > 仓库已公开，任何支持第三方 MCP 的 AI 工具都能直接克隆使用。**把下面这段话原样复制给你的 AI 助手**，它会自己完成：克隆 → 读文档 → 安装依赖 → 配置 → 注册连接器 → 验证 26 个工具。适配 WorkBuddy、Hermes Agent、Claude Code、Codex CLI 等主流 Agent。**比手动安装更快，优先使用。**
 
@@ -50,14 +190,7 @@
 把下面的 `<路径>` 换成你的实际克隆路径（如 `E:/WorkSpace/cloud-ops-mcp`、`/home/user/cloud-ops-mcp`）。
 `.env` 按**源码路径**自动加载（不依赖进程启动目录），因此以下注册方式均无需额外设置工作目录。
 
-| 客户端 | 注册方式 | 配置位置 |
-|--------|---------|---------|
-| **WorkBuddy** | 编辑 JSON（见下） | `~/.workbuddy/mcp.json` → `mcpServers` |
-| **Hermes Agent** | 编辑 YAML（见下） | `~/.hermes/config.yaml` → `mcp_servers` |
-| **Claude Code** | 一条命令 | `claude mcp add --transport stdio cloud-ops -- npx tsx <路径>/cloud-ops-mcp/src/index.ts` |
-| **Codex CLI** | 编辑 TOML（见下） | `~/.codex/config.toml` → `[mcp_servers.cloud-ops]` |
-
-**WorkBuddy**（`~/.workbuddy/mcp.json`）：
+**通用片段**（除 Codex / Claude Code / Cherry Studio 外的客户端都是这个结构，只是外层键名不同）：
 
 ```json
 {
@@ -71,14 +204,17 @@
 }
 ```
 
-**Hermes Agent**（`~/.hermes/config.yaml`）：
-
-```yaml
-mcp_servers:
-  cloud-ops:
-    command: "npx"
-    args: ["tsx", "<路径>/cloud-ops-mcp/src/index.ts"]
-```
+| 客户端 | 外层键名 | 配置文件 / 入口 | 格式 |
+|--------|---------|----------------|------|
+| **WorkBuddy** | `mcpServers` | `~/.workbuddy/mcp.json` | JSON |
+| **Cursor** | `mcpServers` | `~/.cursor/mcp.json`（全局）或 `<项目>/.cursor/mcp.json`（仅本项目） | JSON |
+| **Cline**（VS Code） | `mcpServers` | VS Code 侧栏 Cline → MCP Servers → Configure | JSON |
+| **Windsurf** | `mcpServers` | `~/.codeium/windsurf/mcp_config.json` | JSON |
+| **Continue** | `mcpServers` | `~/.continue/config.json` | JSON |
+| **Claude Code** | — | 一条命令（见下） | CLI |
+| **Codex CLI** | `[mcp_servers.cloud-ops]` | `~/.codex/config.toml` | TOML |
+| **Hermes Agent** | `mcp_servers` | `~/.hermes/config.yaml` | YAML |
+| **Cherry Studio** | — | 设置 → MCP 服务器 → 添加 | 图形界面 |
 
 **Claude Code**（一条命令，需先 `cd` 到项目目录或在项目内执行）：
 
@@ -94,19 +230,32 @@ command = "npx"
 args = ["tsx", "<路径>/cloud-ops-mcp/src/index.ts"]
 ```
 
-> 注册后重启对应 AI 客户端（或执行其 MCP 重载命令，如 Hermes 的 `/reload-mcp`），即可看到 `server_exec`、`deploy_project`、`db_query`、`cdn_refresh` 等 26 个工具。
+**Hermes Agent**（`~/.hermes/config.yaml`）：
 
-## 手动安装（快速开始）
+```yaml
+mcp_servers:
+  cloud-ops:
+    command: "npx"
+    args: ["tsx", "<路径>/cloud-ops-mcp/src/index.ts"]
+```
+
+**Cherry Studio**（图形界面）：设置 → MCP 服务器 → 添加 → 类型选 `STDIO`，命令填 `npx`，参数填 `tsx <路径>/cloud-ops-mcp/src/index.ts`。
+
+> 注册后重启对应 AI 客户端（或执行其 MCP 重载命令，如 Hermes 的 `/reload-mcp`、Claude Code 的 `/mcp`），即可看到 `server_exec`、`deploy_project`、`db_query`、`cdn_refresh` 等 26 个工具。
+
+## <a id="manual-install"></a>手动安装（快速开始）
 
 > 以下为手动安装步骤（克隆 → 配置 → 注册 → 验证）。想更快？用上面的「一键安装（复制粘贴给 AI）」让 AI 自动完成。
 
 ### 1. 克隆 & 安装
 
 ```bash
-git clone <your-repo-url> cloud-ops-mcp
+git clone https://github.com/rowanlin-dev/cloud-ops-mcp.git cloud-ops-mcp
 cd cloud-ops-mcp
 npm install
 ```
+
+> 需要 **Node.js ≥ 18**。国内网络慢可加镜像：`npm install --registry=https://registry.npmmirror.com`。
 
 > 项目使用 [tsx](https://github.com/privatenumber/tsx) 作为 TypeScript 运行时，无需编译步骤。
 
@@ -179,7 +328,7 @@ npx tsx src/test-ssh.ts
 npx tsx src/index.ts
 ```
 
-## 配置向导（推荐）
+## <a id="wizard"></a>配置向导（推荐）
 
 配置向导是一个 **Web UI**，让你用浏览器可视化编辑 `.env` 的全部内容——既能**自动获取**（依赖 Kimi WebBridge 扫云控制台）云实例与密钥并回填，也能**手动填写** SSH 私钥路径、远程登录密码、数据库账号密码、部署默认等所有字段。0 基础用户也能直接上手。
 
@@ -443,7 +592,7 @@ file_search: 用 grep 搜索文件内容
 
 > 腾讯云 SDK 采用**整包 `tencentcloud-sdk-nodejs`** 并按命名空间访问（`cvm` / `lighthouse`），避免引入未安装的产品分包导致 "Cannot find module" 错误。整包与各产品分包均放在 `optionalDependencies` 中，未安装不影响其他功能。
 
-## 操作理念：自动化优先，手动有 playbook
+## <a id="philosophy"></a>操作理念：自动化优先，手动有 playbook
 
 连接器的设计边界（来自 owner 定义）：
 
@@ -482,6 +631,15 @@ file_search: 用 grep 搜索文件内容
 2. 在 `src/config.ts` 添加配置类型
 3. 在 `src/tools/cloud.ts` 添加工具
 
+## <a id="contributing"></a>贡献
+
+- **报 Bug / 提需求**：[新建 issue](https://github.com/rowanlin-dev/cloud-ops-mcp/issues/new/choose)，有结构化模板。
+- **提 PR**：先看 [CONTRIBUTING.md](./.github/CONTRIBUTING.md)（分支命名、提交规范、加新工具 / 加新云平台的步骤）。
+- **报安全问题**：请走私密渠道 <https://github.com/rowanlin-dev/cloud-ops-mcp/security/advisories/new>，**不要开 public issue**。详见 [SECURITY.md](./.github/SECURITY.md)。
+- 设计文档（`docs/designs/`）先于代码，是本项目的约定；小改动无需遵守，PR 里说明即可。
+
 ## 许可证
 
-MIT
+[MIT](./LICENSE) © 2026 rowanlin-dev
+
+> 可自由用于商业项目。唯一要求是保留版权与许可声明。**使用前请自行评估：本项目可通过 SSH 在你的服务器上执行命令，务必使用最小权限的云子账号与非 root SSH 用户。**
