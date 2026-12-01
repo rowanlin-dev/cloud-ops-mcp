@@ -281,10 +281,9 @@ SSH_PRIVATE_KEY=~/.ssh/id_rsa
 
 ### 3. 注册到 MCP 客户端（任意支持第三方 MCP 的 AI 工具）
 
-> 本连接器**不是 WorkBuddy 专属**。只要你的 AI 工具满足两点即可使用：
-> 1. 能安装 **kimi-webbridge** 这个 skill（用于无公开 API 的控制台自动化兜底）；
-> 2. 支持安装**第三方 MCP 连接器**（stdio 协议）。
+> 本连接器**不是 WorkBuddy 专属**。只要你的 AI 工具支持安装**第三方 MCP 连接器**（stdio 协议）即可使用，
 > 常见如 WorkBuddy、Claude Desktop、Cursor、VS Code（Cline/Continue 等扩展）均可。
+> 配置向导的浏览器自动化由连接器**自带**（Playwright / CDP），不需要宿主 Agent 提供浏览器能力。
 
 通用注册片段（把 `/absolute/path/to/cloud-ops-mcp` 换成你的实际路径）：
 
@@ -330,7 +329,7 @@ npx tsx src/index.ts
 
 ## <a id="wizard"></a>配置向导（推荐）
 
-配置向导是一个 **Web UI**，让你用浏览器可视化编辑 `.env` 的全部内容——既能**自动获取**（依赖 Kimi WebBridge 扫云控制台）云实例与密钥并回填，也能**手动填写** SSH 私钥路径、远程登录密码、数据库账号密码、部署默认等所有字段。0 基础用户也能直接上手。
+配置向导是一个 **Web UI**，让你用浏览器可视化编辑 `.env` 的全部内容——既能**自动获取**云实例与密钥并回填，也能**手动填写** SSH 私钥路径、远程登录密码、数据库账号密码、部署默认等所有字段。0 基础用户也能直接上手。
 
 > 你仍可以随时直接手改 `.env` 文件（参见 `OPERATIONS.md` 手动 playbook）；向导只是更友好的入口，不是唯一方式。
 
@@ -348,27 +347,46 @@ npx tsx src/index.ts
 
 ### 前置条件
 
-- [Kimi WebBridge](https://github.com/nicepkg/kimi-webbridge) 浏览器自动化守护进程（`npm run config` 会自动检测 / 启动 / 安装；也可手动装）
-- 浏览器扩展需手动安装：https://www.kimi.com/zh-cn/features/webbridge
+自动获取云配置需要机器上有 **Chrome 或 Edge**（`playwright-core` 复用系统浏览器，不下载 Chromium）。
 
-> **Kimi WebBridge 的定位**：它用于那些**没有干净公开 API 的控制台操作**（例如扫码登录云厂商控制台、读取 AK/SK、部分 CDN 高级配置）。对于已有公开 API 的能力（密钥配置、CDN 缓存刷新、实例查询等），优先使用工具自动化，Kimi WebBridge 是「无 API 时的可选兜底」。
+不需要额外安装任何守护进程或浏览器扩展——从 v1.2.0 起，向导的浏览器自动化由连接器自带。
+没有浏览器也不影响使用：所有字段都能手动填写。
+
+### 浏览器驱动（可选，默认自动）
+
+向导对浏览器的操作收敛在一个驱动层里，`CLOUD_OPS_BROWSER` 可指定，缺省 `auto`：
+
+| 值 | 说明 |
+|----|------|
+| `auto`（默认） | 依次尝试：`webbridge`（守护进程已在监听时复用老环境）→ `playwright` → `cdp` → 降级手动填写 |
+| `playwright` | 内置驱动，用系统 Chrome/Edge 启动持久化 profile（`~/.cloud-ops-mcp/browser-profile`），**首次扫码后登录态常驻** |
+| `cdp` | 接管已在 `127.0.0.1:9222` 开启调试端口的 Chrome（零依赖） |
+| `webbridge` | 兼容旧的 Kimi WebBridge 守护进程（需你自行安装并启动，向导不再代为安装） |
+| `none` | 关闭自动获取，只用手动填写 |
+
+> **老用户**：若你机器上 Kimi WebBridge 守护进程正在运行，`auto` 会继续复用它，行为与升级前一致，不会强制重新扫码。
+
+自检驱动是否可用（不接触云控制台、不读任何凭证）：
+
+```bash
+npm run test:driver              # 按 auto 策略选驱动
+npm run test:driver -- --headless
+```
 
 ### 使用步骤
 
 ```bash
-# 1. 启动配置向导（会自动检测 / 启动 / 安装 Kimi WebBridge，无需手动先 start）
+# 1. 启动配置向导
 npm run config
 
 # 2. 打开浏览器访问 http://localhost:3456
 # 3. 点击「阿里云全自动配置」或「腾讯云全自动配置」
-# 4. 扫码登录云控制台（唯一手动步骤）
+# 4. 向导会自己弹出浏览器窗口，在里面扫码登录云控制台（唯一手动步骤）
 # 5. 向导自动读取服务器实例（阿里云同时扫描 ECS + SWAS 轻量服务器，腾讯云扫描 CVM + Lighthouse）和 AK/SK
 # 6. 点击「保存配置」完成
 ```
 
-> **Kimi WebBridge 自动处理**：`npm run config` 会自动检测守护进程——已在运行则直接用；已安装未运行则自动启动；未安装则按官方命令自动安装（Windows: `irm https://cdn.kimi.com/webbridge/install.ps1 | iex`；macOS/Linux: `curl -fsSL https://cdn.kimi.com/webbridge/install.sh | bash`）再启动。自动安装失败或你想手动时，按上面命令自行安装即可。
-
-> ⚠️ **浏览器扩展需手动安装**：守护进程可自动化安装，但浏览器扩展（让守护进程接管你真实浏览器会话）无法自动安装，请到 https://www.kimi.com/zh-cn/features/webbridge 手动安装并登录。WebBridge 仅用于「云 AK 自动获取」兜底；**未安装时向导仍可手动填写 .env，不阻断**。
+> 首次使用会新建一个浏览器配置目录，需要扫码登录一次；之后登录态会被记住，不用重复扫。
 
 ### RAM 用户（推荐，自动）
 
@@ -394,18 +412,19 @@ npm run config
 
 > 一句话：反复点「全自动配置」是安全的——它要么保留、要么复用、要么轮换，不会凭空多出子用户或密钥。
 
-### 配置完成后关闭守护进程
+### 配置完成后
 
 ```bash
-# 1. 关闭配置向导（在运行 npm run config 的终端按 Ctrl+C）
-
-# 2. 关闭 Kimi WebBridge 守护进程
-# Windows PowerShell:
-& "$env:USERPROFILE\.kimi-webbridge\bin\kimi-webbridge.exe" stop
-
-# 验证已关闭（无输出或进程不存在即已停止）
-& "$env:USERPROFILE\.kimi-webbridge\bin\kimi-webbridge.exe" status
+# 关闭配置向导（在运行 npm run config 的终端按 Ctrl+C）即可。
+# 向导拉起的浏览器窗口可以直接关掉；下次 npm run config 会复用同一个登录态。
 ```
+
+> 若你用的是 legacy 的 `webbridge` 驱动，守护进程是独立的后台服务，需要自行关闭：
+>
+> ```bash
+> # Windows PowerShell
+> & "$env:USERPROFILE\.kimi-webbridge\bin\kimi-webbridge.exe" stop
+> ```
 
 > 配置向导是可选的。手动编辑 `.env` 文件永远可用（参见 `OPERATIONS.md` 中的手动 playbook）。
 
@@ -415,7 +434,8 @@ npm run config
 
 | 接口 | 方法 | 功能 |
 |------|------|------|
-| `GET /api/daemon-status` | GET | 检查 Kimi WebBridge 守护进程状态 |
+| `GET /api/browser-status` | GET | 检查浏览器驱动状态（`ready` / `none_available`，附驱动名） |
+| `POST /api/prepare-browser` | POST | 拉起浏览器窗口，供用户在自动获取前先完成扫码登录 |
 | `GET /api/get-config` | GET | 读取当前 `.env` 全量配置（SSH/数据库/云平台/部署），用于表单回填 |
 | `POST /api/save-config` | POST | 接收完整表单，**全量写回** `.env`（含 DATABASES / SSH_PASSWORD / DEPLOY_*，不再丢失） |
 | `POST /api/auto-config-aliyun` | POST | 阿里云全自动配置（ECS + AK/SK） |
@@ -453,7 +473,7 @@ CloudOps MCP Server (TypeScript + tsx)
    Alibaba Cloud / Tencent Cloud                  ← 目标云平台
    (ECS, SWAS, CVM, Lighthouse, CDN, DNSPod)
 
-Kimi WebBridge（可选）── 浏览器自动化，兜底无公开 API 的控制台操作
+浏览器驱动层（可选）── playwright / cdp / webbridge，兜底无公开 API 的控制台操作
 ```
 
 ## 项目结构
@@ -479,8 +499,10 @@ cloud-ops-mcp/
 │   │   └── dnscdn.ts            # DNSPod + CDN 管理
 │   ├── utils/
 │   │   └── logger.ts            # 日志
-│   ├── config-wizard/           # 配置向导（可选，依赖 Kimi WebBridge）
-│   │   ├── server.cjs           # 向导后端
+│   ├── config-wizard/           # 配置向导（可选，自带浏览器驱动）
+│   │   ├── server.cjs           # 向导后端（业务编排）
+│   │   ├── start.cjs            # 启动器：探测驱动 → 起服务
+│   │   ├── browser/             # 浏览器驱动层（playwright / cdp / webbridge）
 │   │   └── web/                 # 向导前端
 │   ├── test-aliyun.ts           # 阿里云工具测试
 │   └── test-ssh.ts              # SSH 工具测试
@@ -598,7 +620,7 @@ file_search: 用 grep 搜索文件内容
 
 1. **操作阿里云/腾讯云公开 API** —— 凡有干净 API 的（密钥配置、CDN 刷新、实例查询、DNS 解析），优先用工具自动化。
 2. **通过 SSH 连接云服务器执行命令** —— `server_add` 注册 + `server_exec` 远程执行。
-3. **（可选）调用 Kimi WebBridge 浏览器自动化** —— 用于没有公开 API 的控制台操作（扫码登录、读取 AK/SK、部分 CDN 高级配置）。
+3. **（可选）驱动浏览器完成无 API 的控制台操作** —— 由自带驱动层执行（`playwright` / `cdp` / legacy `webbridge`），用于扫码登录、读取 AK/SK、部分 CDN 高级配置。
 4. **用户手动操作时必须给「目标 + 流程」说明** —— 缺 API 能力的，由连接器产出标准步骤，由人去控制台执行。
 
 具体 playbook（含命令、控制台路径、已知坑）统一维护在 **`OPERATIONS.md`**。

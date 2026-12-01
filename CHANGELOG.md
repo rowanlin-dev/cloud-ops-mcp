@@ -1,5 +1,38 @@
 # 更新记录
 
+## [1.2.0] - 2026-12-01
+
+配置向导去掉对 Kimi WebBridge 的强依赖。核心变化：`npm run config` **不再下载并执行任何远程安装脚本**，改由自带的浏览器驱动完成自动获取。
+
+### 新增
+
+- **`BrowserDriver` 驱动契约**（`src/config-wizard/browser/`）：把向导对浏览器的调用收敛成 4 个动作 —— `list_tabs` / `navigate` / `evaluate` / `snapshot`，业务层只认 action 字符串，换驱动零改动。
+- **内置 Playwright 驱动**：用 `playwright-core` + 系统已装 Chrome/Edge 启动**持久化 profile**（`~/.cloud-ops-mcp/browser-profile`），首次扫码后登录态常驻。不下载浏览器二进制。
+- **CDP 直连驱动**（零依赖）：接管已在 `127.0.0.1:9222` 开启调试端口的 Chrome，用 Node 内置 `WebSocket` 直接发 CDP 指令。
+- **驱动自检** `npm run test:driver`：在不接触云控制台的前提下验证导航 / 执行 JS / 快照 / 标签页枚举，支持 `--headless` 与 `CLOUD_OPS_BROWSER=playwright|cdp|webbridge|none`。
+
+### 变更
+
+- **`npm run config` 不再自动安装 Kimi WebBridge**。此前检测不到守护进程时会执行 `irm https://cdn.kimi.com/webbridge/install.ps1 | iex`（Windows）/ `curl -fsSL ... | bash`（macOS/Linux）。**这是一个开源连接器不应有的信任成本，已彻底移除。**
+- 驱动选择策略 `auto`：`webbridge`（守护进程已在监听，老用户零迁移）→ `playwright` → `cdp` → 降级手动填写。可用 `CLOUD_OPS_BROWSER` 强制指定。
+- 向导接口改名：`/api/daemon-status` → `/api/browser-status`，`/api/start-webbridge` → `/api/prepare-browser`。
+- 向导界面状态条文案不再提 Kimi WebBridge；自动获取不可用时**自动展开手动填写表单**（此前该表单只在自动配置流程结束后才出现，界面上实际是空的）。
+- WebBridge 驱动保留为 legacy 适配器，仅在守护进程已在运行时启用，行为与升级前一致。
+- `playwright-core` 加入 `optionalDependencies`：安装失败不影响连接器本体，只是自动获取功能降级。
+
+### 修复
+
+- 状态条说「下方可直接手动填写」但表单默认隐藏、下方为空白的问题。
+- **`package-lock.json` 不完整**：原 lock 仅记录 262 个包，连 `dependencies` 里的 `cos-nodejs-sdk-v5`（`^2.14.0`）都未收录，导致新克隆的机器 `npm ci` 后 `cos_*` 四个工具不可用。现已补齐至 324 个包。
+
+### 已知限制
+
+- 真实云控制台的全链路（扫码 → 读实例 → 建 RAM/CAM 子用户 → 取 AK）**未在本次验证**，需要云账号。现有 40+ 段 DOM 提取脚本的选择器在 Playwright 下理论上等价，但 `waitForPageLoad` 依赖的快照文本长度量级与 WebBridge 的无障碍树不同，可能导致加载判定偏保守。
+- 仅 Windows 验证通过；macOS/Linux 的浏览器路径探测已写好但未实测。
+- 自动获取仍可能被云控制台的自动化特征检测拦截。挂真实浏览器的两条路（`webbridge` / `cdp`）是缓解手段。
+
+---
+
 ## [1.1.1] - 2026-12-01
 
 安全增强 + 仓库工程化。核心是给 `server_exec` 补上「危险命令拦截 + 全量审计」，让 AI 拿到远程执行权后有一道可追溯的护栏。

@@ -1,7 +1,7 @@
 # 腾讯云运维操作经验与标准作业手册（cloud-ops-mcp）
 
 > 本文档沉淀真实运维中踩过的坑与标准作业步骤（playbook）。连接器对「有公开 API 的能力」优先自动化；
-> 对「没有干净 API 的控制台操作」要么走可选 Kimi WebBridge 浏览器自动化，要么在此给出「目标 + 流程」由人手动执行。
+> 对「没有干净 API 的控制台操作」要么走自带浏览器驱动层（playwright / cdp / legacy webbridge），要么在此给出「目标 + 流程」由人手动执行。
 
 ---
 
@@ -11,10 +11,10 @@
 
 1. **操作阿里云/腾讯云公开 API** —— 凡是有干净 API 的（密钥配置、CDN 刷新、实例查询、DNS 解析等），优先用工具自动化。
 2. **通过 SSH 连接云服务器执行命令** —— 使用 `server_add` 注册、`server_exec` 远程执行。
-3. **（可选）调用 Kimi WebBridge 浏览器自动化** —— 用于那些没有公开 API 的控制台操作（如扫码登录、读取 AK/SK、部分 CDN 高级配置）。
+3. **（可选）驱动浏览器完成无 API 的控制台操作** —— 由自带驱动层执行（`playwright` / `cdp` / legacy `webbridge`），用于扫码登录、读取 AK/SK、部分 CDN 高级配置。
 4. **用户手动操作时必须给「目标 + 流程」说明** —— 缺 API 能力的，由连接器产出标准步骤，由人去控制台点。
 
-**边界判断**：有 API 的自动（获取密钥、远程执行、缓存刷新）；无 API 的要么走 Kimi WebBridge，要么降级为人工控制台 playbook。
+**边界判断**：有 API 的自动（获取密钥、远程执行、缓存刷新）；无 API 的要么走浏览器驱动层，要么降级为人工控制台 playbook。
 
 ---
 
@@ -31,7 +31,7 @@
 - **C NOPASSWD sudo**：非交互 SSH 无法「输密码式 sudo」，必须预先授权才能 `sudo bash -c` 装包起服务。
 - **D 远程执行**：`sudo cmd > file` 的重定向由非 sudo shell 执行会 Permission denied，必须 `echo x | sudo tee file`。
 - **E CDN**：基础版无分路径回源/规则引擎，只能改主源站；且**必须删掉高级回源里那条空地址规则**，否则图片/CSS 全 502。
-- **F Kimi WebBridge**：本次未实际启用，作为无 API 操作的理想兜底方案。
+- **F 浏览器驱动层**：`playwright`（内置，默认）/ `cdp`（接管已开调试端口的 Chrome）/ `webbridge`（legacy）。无 API 操作的首选兜底方案，可用 `CLOUD_OPS_BROWSER` 指定。
 
 ---
 
@@ -93,7 +93,7 @@
 
 ### P7 配置向导创建 RAM/CAM 子用户（自动，推荐）
 - 【目标】避免把主账号密钥写进 `.env`。向导检测到云厂商「建议使用 RAM/子账号」确认弹窗时，自动建专用子用户 `cloud-ops-mcp`、生成 AccessKey、并尽力附加最小权限策略。
-- 【前置】已扫码登录云控制台（Kimi WebBridge 守护进程运行中）。
+- 【前置】浏览器驱动可用（`npm run test:driver` 全过；缺浏览器时 `npm run config` 会提示）。
 - 【流程】运行 `npm run config` → 点「阿里云/腾讯云全自动配置」→ 向导在「创建密钥」弹窗处识别到 RAM 建议 → 自动完成：建子用户 → 建 AK → 取 KeyId/Secret → 写 `.env`；若自动附加策略失败，会生成 `MANUAL_STEPS.md` 给出需手动附加的最小权限策略 JSON。
 - 【最小权限】阿里云 `AliyunECSReadOnlyAccess` / `AliyunSWASReadOnlyAccess` / `AliyunCDNFullAccess` / `AliyunDNSFullAccess`；腾讯云 `QcloudCVMReadOnlyAccess` / `QcloudLighthouseReadOnlyAccess` / `QcloudCDNFullAccess` / `QcloudDNSPodFullAccess`。**禁用** `AdministratorAccess` / `QcloudAdministrator` 全管理员。
 - 【坑】浏览器控制台 UI 会变，所有弹窗检测信号做成可配置列表；一旦识别失败立即降级为 `MANUAL_STEPS.md` 手动步骤，绝不把「点过弹窗」当成功。
@@ -117,7 +117,7 @@
 
 ### 待补 / 建议
 1. **CDN 修改源站 / 缓存规则的 API 工具** —— 解决 P5 必须人工的问题（需确认基础版是否开放对应 API；企业版通常有 `UpdateDomainConfig` 等）。
-2. **Kimi WebBridge 在运维 playbook 中的集成** —— 对无 API 的控制台操作（如 P5 的高级回源、部分安全组变更），提供「playbook 自动执行」而非「仅给步骤」，建议作为缺 API 场景的默认降级路径。
+2. **浏览器驱动层在运维 playbook 中的集成** —— 对无 API 的控制台操作（如 P5 的高级回源、部分安全组变更），提供「playbook 自动执行」而非「仅给步骤」，作为缺 API 场景的默认降级路径。
 3. **配置热重载（chokidar）** —— `chokidar` 已在依赖中，可监听 `.env` 变更自动 `clearConfigCache()`，免去 `server_add` 之外的其它手动改 `.env` 后仍需重启的限制（当前 `server_add` 已通过写内存缓存绕过，其它配置项改 `.env` 仍需重启）。
 4. **CDN 刷新任务状态（已实现，v1.0.0）** —— `cdn_task_status` 已落地；如后续需要「刷新后自动轮询到 done 再返回」，可考虑给 `cdn_refresh` 增加 `wait=true` 参数（默认保持异步）。
 
