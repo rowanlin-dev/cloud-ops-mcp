@@ -13,6 +13,15 @@ dist/
 overview.md
 *.log
 
+# 配置向导生成的兜底步骤（含 RAM/CAM 子用户名与权限策略，只应留在本机）
+MANUAL_STEPS.md
+
+# 文档中不入库的两类：个人区与复盘（结构见 docs/designs/engineering-standards/01）
+# 个人笔记、草稿、快速指令
+docs/personal-docs/
+# 复盘类：写给评估者看的成果叙事，不进对外仓库
+docs/retro/
+
 # 私有一次性脚本（含个人域名，不入库）
 scripts/
 
