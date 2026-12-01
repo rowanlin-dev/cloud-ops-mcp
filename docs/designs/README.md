@@ -9,7 +9,7 @@
 |------|------|------|------|----------|----------|
 | T-01 | server_exec 危险命令拦截 + 审计日志 | feat | ✅ 完成 | 2026-12-01 | [20261201-feat-cmd-audit](./feature-designs/20261201-feat-cmd-audit/) |
 | T-02 | GitHub 仓库对外呈现优化（SEO / 可读性 / 社区健康） | feat | ✅ 完成 | 2026-12-01 | [20261201-feat-github-seo](./feature-designs/20261201-feat-github-seo/) |
-| T-03 | 动态 OpenAPI 工具（借鉴阿里云官方 alibaba-cloud-ops-mcp-server） | feat | ⏳ 待办 | — | — |
+| T-03 | 动态 OpenAPI 工具（借鉴阿里云官方 alibaba-cloud-ops-mcp-server） | feat | 🔍 评审中 | — | [20261201-feat-dynamic-openapi](./feature-designs/20261201-feat-dynamic-openapi/) |
 | T-04 | CloudMonitor / 云监控指标工具（CPU/内存/磁盘，补 server_info 之外的时序数据） | feat | ⏳ 待办 | — | — |
 | T-05 | 审计日志查询工具（`audit_list` / `audit_tail`，目前只能上服务器 tail 文件） | feat | ⏳ 待办 | — | — |
 | T-06 | GitHub Pages 项目官网（含截图与在线文档） | feat | ⏳ 待办 | — | — |
@@ -28,5 +28,5 @@
 ## 待办优先级建议
 
 1. **T-07 收尾**：真实云控制台全链路需有账号的人手动验一次（见 T-07 `05-测试报告` §3 的 5 条未验证项，第 1 条为高风险）。
-2. **T-03 动态 OpenAPI**（本轮迭代中）：扩展性质变（14→无限 API）。
+2. **T-03 动态 OpenAPI**（🔍 评审中）：设计已出（`01`/`02`），等待拍板两件事 —— ① v1 是否只做阿里云（腾讯云无公开元数据接口，实测确认）；② 写操作闸的口径（默认要 `confirm`，是否再加白名单）。评审通过后按 `02` §8 的五步实施。
 3. **T-05 审计查询**：成本最低、闭环最完整 —— T-01 只写入不读回，AI 无法自查历史命令。
