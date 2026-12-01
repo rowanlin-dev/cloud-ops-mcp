@@ -348,8 +348,9 @@ cloud-ops-mcp/
 ### server_exec — 远程命令执行
 
 ```
-参数: server(服务器名), command(命令), cwd(可选), timeout(可选, 默认60s, 最大600s)
+参数: server(服务器名), command(命令), cwd(可选), timeout(可选, 默认60s, 最大600s), force(可选, 默认false)
 超时: 默认 60 秒；构建/部署等长命令请显式加大 timeout；超时错误会附带提示
+安全: 高危命令（rm -rf /、dd of=/dev/*、mkfs、shutdown、fork 炸弹等）默认拦截，返回原因；确认后果后传 force=true 放行。所有执行（含拦截）记入 ~/.cloud-ops-mcp/audit.log
 示例: 在 Tencent-LH 服务器上执行 docker ps
 ```
 
@@ -460,6 +461,8 @@ file_search: 用 grep 搜索文件内容
 - 所有敏感配置（云 AK、SSH 私钥路径）通过 `.env` 管理，`.env` 已在 `.gitignore` 中排除；SSH 私钥实体请放在你自己的安全位置（如 `~/.ssh/`），经 `privateKey` 字段按路径引用，勿纳入项目目录
 - SQL 注入防护（参数化查询，限制结果集大小）
 - 命令执行超时机制（默认 60s，最大 10 分钟，可调）
+- **危险命令拦截**：`server_exec` 自动拦截 `rm -rf /`、`dd of=/dev/*`、`mkfs`、`shutdown`、fork 炸弹等高危命令，需显式 `force: true` 放行
+- **命令审计日志**：每次远程命令执行（含被拦截的）追加写入 `~/.cloud-ops-mcp/audit.log`（JSONL）
 - CDN 刷新目标输入校验（URL 须 http(s):// 开头；目录刷新路径须以 / 结尾）
 - `server_add` 写入 `.env` 时做同名校验，避免覆盖已有服务器
 - `.env` 文件建议权限设为仅用户可读写（`chmod 600 .env`）

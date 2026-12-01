@@ -9,6 +9,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { sshExec, sshGetSystemInfo } from "../clients/ssh.js";
 import { getSshServers, addSshServer } from "../config.js";
 import { logger } from "../utils/logger.js";
+import { assessCommand, writeAuditLog } from "../utils/audit.js";
 import type { ToolResult } from "../types.js";
 
 /**
@@ -36,18 +37,74 @@ export function registerServerTools(server: McpServer): number {
         .optional()
         .default(60000)
         .describe("命令超时时间（毫秒），默认 60 秒，最大 10 分钟"),
+      force: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe("强制执行：命令被安全规则判为高危而拦截时，传 true 才放行（确认后果无误后使用）"),
     },
-    async ({ server: serverName, command, cwd, timeout }): Promise<ToolResult> => {
+    async ({ server: serverName, command, cwd, timeout, force }): Promise<ToolResult> => {
+      // 危险命令评估（纯函数，无副作用）
+      const assessment = assessCommand(command);
+
+      // 高危命令默认拦截，需 force 放行
+      if (assessment.risk === "danger" && !force) {
+        writeAuditLog({
+          ts: new Date().toISOString(),
+          server: serverName,
+          command,
+          risk: "danger",
+          action: "blocked",
+        });
+        logger.warn(
+          `server_exec BLOCKED [${serverName}]: ${command} — ${assessment.reason}`
+        );
+        return {
+          content: [
+            {
+              type: "text",
+              text: [
+                `## ⛔ 命令已被安全拦截`,
+                "",
+                `**服务器**: \`${serverName}\``,
+                `**命令**: \`${command}\``,
+                `**判定**: 高危 — ${assessment.reason || "危险操作"}`,
+                "",
+                `该命令可能造成不可逆破坏，已被默认拦截并记录审计日志。`,
+                `如已完全确认安全、清楚后果，请在调用时附加参数 \`force: true\` 强制执行。`,
+              ].join("\n"),
+            },
+          ],
+          isError: true,
+        };
+      }
+
       try {
-        logger.info(`server_exec [${serverName}]: ${command}`);
+        logger.info(`server_exec [${serverName}]: ${command}${force ? " (force)" : ""}`);
         const result = await sshExec(serverName, command, { cwd, timeout });
 
+        // 审计：记录正常执行（含 warn 级）
+        writeAuditLog({
+          ts: new Date().toISOString(),
+          server: serverName,
+          command,
+          risk: assessment.risk,
+          action: "executed",
+          success: result.success,
+          exitCode: result.exitCode,
+          duration: result.duration,
+        });
+
         const statusIcon = result.success ? "OK" : "FAIL";
+        const warnNote =
+          assessment.risk === "warn"
+            ? `\n> ⚠️ 命令被标记为「${assessment.reason}」，已执行并记录审计日志。`
+            : "";
         const output = [
           `## 命令执行结果 [${statusIcon}]  (${result.duration}ms)`,
           `**服务器**: \`${serverName}\``,
           `**命令**: \`${command}\``,
-          `**退出码**: ${result.exitCode}`,
+          `**退出码**: ${result.exitCode}${warnNote}`,
           "",
           result.stdout
             ? `### stdout\n\`\`\`\n${result.stdout}\n\`\`\``
