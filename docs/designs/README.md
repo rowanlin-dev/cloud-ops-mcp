@@ -5,9 +5,26 @@
 
 ## 任务台账
 
-| 编号 | 主题 | 类型 | 状态 | 迭代目录 |
-|------|------|------|------|----------|
-| T-01 | server_exec 危险命令拦截 + 审计日志 | feat | 🔄 实施中 | [20261201-feat-cmd-audit](./feature-designs/20261201-feat-cmd-audit/) |
-| T-02 | 动态 OpenAPI 工具（借鉴阿里云官方） | feat | ⏳ 待办 | — |
+| 编号 | 主题 | 类型 | 状态 | 完成日期 | 迭代目录 |
+|------|------|------|------|----------|----------|
+| T-01 | server_exec 危险命令拦截 + 审计日志 | feat | ✅ 完成 | 2026-12-01 | [20261201-feat-cmd-audit](./feature-designs/20261201-feat-cmd-audit/) |
+| T-02 | GitHub 仓库对外呈现优化（SEO / 可读性 / 社区健康） | feat | 🔄 实施中 | — | [20261201-feat-github-seo](./feature-designs/20261201-feat-github-seo/) |
+| T-03 | 动态 OpenAPI 工具（借鉴阿里云官方 alibaba-cloud-ops-mcp-server） | feat | ⏳ 待办 | — | — |
+| T-04 | CloudMonitor / 云监控指标工具（CPU/内存/磁盘，补 server_info 之外的时序数据） | feat | ⏳ 待办 | — | — |
+| T-05 | 审计日志查询工具（`audit_list` / `audit_tail`，目前只能上服务器 tail 文件） | feat | ⏳ 待办 | — | — |
+| T-06 | GitHub Pages 项目官网（含截图与在线文档） | feat | ⏳ 待办 | — | — |
 
 状态图例：✅ 完成 / 🔄 进行中 / ⏳ 待办 / 🔍 评审中 / ⛔ 阻塞
+
+## 迭代档案
+
+| 迭代目录 | 一句话结论 |
+|---------|-----------|
+| 20261201-feat-cmd-audit | `server_exec` 从「裸执行」变为「模式评估 → 拦截/放行 → JSONL 审计」，自检 23 用例全过。已知限制：启发式，非沙箱，可被 `force:true` 绕过（已在 SECURITY.md 威胁模型中声明）。 |
+| 20261201-feat-github-seo | 补齐 LICENSE（GitHub 原先识别不到许可证）、20 个 topics 清单、双语 description、README 首屏重构（9 badges + 英文 TL;DR + 对比表 + 9 客户端矩阵 + TOC + 真实会话示例）、`.github/` 4 个社区文件、v1.1.1 tag。 |
+
+## 待办优先级建议
+
+1. **T-02 收尾**（本迭代剩余）：仓库 description / topics / homepage 需登录态提交 —— `gh` CLI 未安装，走浏览器自动化或由 owner 手动粘贴清单。
+2. **T-03 动态 OpenAPI**：扩展性质变（14→无限 API），但工作量大（OpenAPI 元数据解析 + 工具动态注册 + schema 校验），建议单独立项评审。
+3. **T-05 审计查询**：成本最低、闭环最完整 —— T-01 只写入不读回，AI 无法自查历史命令。
