@@ -11,6 +11,13 @@
  */
 
 const browser = require('./index.cjs');
+const os = require('os');
+const path = require('path');
+
+// 自检用独立 profile：向导服务运行时会一直占用 browser-profile（登录态所在目录），
+// 两者共用会让 Chrome 直接报「已在现有浏览器会话中打开」，自检必然失败。
+// 自检不需要登录态，单独开一个目录即可与向导并行运行。
+const SELFTEST_PROFILE_DIR = path.join(os.homedir(), '.cloud-ops-mcp', 'selftest-profile');
 
 const MARKER = 'CloudOpsDriverSelftest';
 const TEST_PAGE =
@@ -36,7 +43,7 @@ async function main() {
   console.log('  CloudOps 配置向导 · 浏览器驱动自检');
   console.log('='.repeat(60));
 
-  const picked = await browser.selectDriver({ headless });
+  const picked = await browser.selectDriver({ headless, profileDir: SELFTEST_PROFILE_DIR });
   console.log(`\n  选中驱动: ${picked.name}`);
   for (const t of picked.tried) {
     console.log(`    - ${t.name}: ${t.state}${t.detail ? ' (' + t.detail + ')' : ''}`);
