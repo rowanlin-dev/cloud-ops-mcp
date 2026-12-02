@@ -32,6 +32,15 @@
 - **D 远程执行**：`sudo cmd > file` 的重定向由非 sudo shell 执行会 Permission denied，必须 `echo x | sudo tee file`。
 - **E CDN**：基础版无分路径回源/规则引擎，只能改主源站；且**必须删掉高级回源里那条空地址规则**，否则图片/CSS 全 502。
 - **F 浏览器驱动层**：`playwright`（内置，默认）/ `cdp`（接管已开调试端口的 Chrome）/ `webbridge`（legacy）。无 API 操作的首选兜底方案，可用 `CLOUD_OPS_BROWSER` 指定。
+- **G 向导进程被打挂（D15）**：向导是长时间常驻的本地进程。曾经 `saveConfig`/`generateConfig` 的 `readBody().then()` 没接 `.catch`，页面一刷新（POST 变成空 body）就让 Node 22 静默退出。现所有请求回包都经 `failRequest()`（写前判 `headersSent`），并加了进程兜底；排查时可开 `CLOUD_OPS_VERBOSE_LOG=1` 看逐次轮询日志，用 `CLOUD_OPS_WIZARD_PORT=3457` 起第二个实例做回归而不影响正在用的 3456。
+
+---
+
+- **H 等待人工操作可以挂后台**：验证/密钥保存介入点带自动判定——验证框消失或密钥写入 `.env` 后流程自动继续，不必回来点按钮（间隔 `CLOUD_OPS_AUTO_CHECK_INTERVAL_MS`，默认 3s）。超过 `CLOUD_OPS_USER_ACTION_TIMEOUT_MS` 也不会丢状态：判定器继续观察，完成后自动幂等重启（不重复建子用户/密钥）。不可逆的「确认创建」闸永不自动，仍需本人点。
+
+---
+
+- **I MVP 边界（谁填什么）**：人工只给 4 把钥匙——云账号扫码、短信/人脸/微信验证码、SecretKey（只显示一次）、SSH 私钥文件本体或登录密码。其余全自动：`/api/discover-servers` 从云 API 查 IP/实例名，`/api/autofill-servers` 推断用户名（Ubuntu→ubuntu）/端口写清单，`/api/ssh-probe` 只读 echo 验证能否登录。`config-status.complete` 只说「配置齐全」，`linkReady:true` 才说明「至少一台有可用凭据」；`linkReady:false` 时 `server_exec` 会报 `All configured authentication methods failed`。
 
 ---
 
@@ -92,16 +101,31 @@
 - 【进度查询（v1.0.0+）】刷新是异步任务：`cdn_task_status(taskId="<任务ID>")` 查状态（`done` 成功 / `process` 进行中 / `fail` 失败），留空 `taskId` 返回最近记录。刷新后建议轮询到 `done` 再验证，替代「等 60 秒盲查 CDN」。
 
 ### P7 配置向导创建 RAM/CAM 子用户（自动，推荐）
-- 【目标】避免把主账号密钥写进 `.env`。向导检测到云厂商「建议使用 RAM/子账号」确认弹窗时，自动建专用子用户 `cloud-ops-mcp`、生成 AccessKey、并尽力附加最小权限策略。
+- 【目标】避免把主账号密钥写进 `.env`。按策略**一律走 RAM 子用户**，不再访问主账号 AK 页（那里有模态弹窗会遮挡一切，且主账号 AK 完全权限不可控）。
 - 【前置】浏览器驱动可用（`npm run test:driver` 全过；缺浏览器时 `npm run config` 会提示）。
-- 【流程】运行 `npm run config` → 点「阿里云/腾讯云全自动配置」→ 向导在「创建密钥」弹窗处识别到 RAM 建议 → 自动完成：建子用户 → 建 AK → 取 KeyId/Secret → 写 `.env`；若自动附加策略失败，会生成 `MANUAL_STEPS.md` 给出需手动附加的最小权限策略 JSON。
+- 【流程】`npm run config` → 点「阿里云全自动配置」→ 向导打开新版 `/users/create`，用**真实键盘输入**登录名称、真实点击勾选「使用永久 AccessKey 访问」与「我确认必须创建 AccessKey」→ **暂停请你可视确认**（不可逆写操作）→ 提交 → 若平台要求短信 / MFA 验证，**暂停等你在本机浏览器完成** → 读 KeyId/Secret → 写本机 `.env`。
+- 【人工介入点】`confirm`（提交前）/ `mfa`（验证码）/ `save`（密钥保存）。向导显示实时浏览器画面 + 明确提示 + 安全说明 + 继续/取消按钮；验证码输入期间画面自动停止刷新。详见 README「安全与隐私承诺」。
 - 【最小权限】阿里云 `AliyunECSReadOnlyAccess` / `AliyunSWASReadOnlyAccess` / `AliyunCDNFullAccess` / `AliyunDNSFullAccess`；腾讯云 `QcloudCVMReadOnlyAccess` / `QcloudLighthouseReadOnlyAccess` / `QcloudCDNFullAccess` / `QcloudDNSPodFullAccess`。**禁用** `AdministratorAccess` / `QcloudAdministrator` 全管理员。
-- 【坑】浏览器控制台 UI 会变，所有弹窗检测信号做成可配置列表；一旦识别失败立即降级为 `MANUAL_STEPS.md` 手动步骤，绝不把「点过弹窗」当成功。
+- 【坑 1】新版阿里云把「创建用户」与「产出 AccessKey」合并在同一表单；旧版「先建用户 → 进详情页 → 再建 AK」三步模型整体失效。
+- 【坑 2】控制台多为 React 受控组件，`evaluate` 里直接改 `input.value` 不会触发校验；必须用驱动的真实 `fill` / `click`（`isTrusted` 事件）。
+- 【坑 3】「创建用户」「确定」等按钮有的是 `<button>`、有的是 `<a class="next-btn-primary">`；不要写死标签。
+- 【坑 4】顶部全局产品导航菜单有数千字，别用 `body.innerText.length > 200` 判断页面加载完成，会误判为已加载。
+- 【坑 5】识别失败或读不到密钥一律降级为手动填写，绝不把「点过按钮」当成功。腾讯云 CAM 自动化尚未在新版控制台实机验证。
 
 ### P8 自定义脚本部署（自动，v1.0.0 新增）
 - 【目标】用现成的部署脚本（如「备份 → 停服 → 换包 → 删解压目录 → 启服 → 健康检查」）完成部署，而不是硬套 git-pull/docker 模板。
 - 【流程】`deploy_project(server="<SERVER_NAME>", projectPath="/data/www/myapp", method="script", scriptCommand="bash /tmp/deploy_backend.sh")`——在 projectPath 目录下执行该命令，脚本退出码非 0 即判定部署失败（脚本执行超时 5 分钟，默认跳过 build/restart 步骤）。
 - 【坑】脚本需**自行具备幂等与回滚**能力（连接器不代管）；若脚本需要 sudo，确保服务器已配置 NOPASSWD（见 P3）。
+
+### P9 离开设备前清除本机数据（v1.4.0 新增）
+- 【目标】公司设备 / 借用设备 / 离职交接时，把本工具留在本机的密钥、登录态、临时截图一次清干净，且不碰仓库代码与云账号资源。
+- 【前置】无需云账号；建议先关闭 `npm run config` 与向导拉起的浏览器窗口（被占用的文件可能删不掉，脚本会如实报告失败，重跑即可）。
+- 【流程】`npm run clean` 预览 → `npm run clean -- --confirm --backup`（先备份小文件）→ 或 `npm run clean -- --confirm` 直接删 → 需要时再跑一次（可重复执行，目标不存在会跳过）。向导页面里也有同款入口：状态卡「清除本机数据」→ 看清单 → 二次确认。
+- 【清除范围】仓库 `.env` / `.env.local` / `MANUAL_STEPS.md`、`~/.cloud-ops-mcp/` 下的 `browser-profile` / `cdp-test-profile` / `selftest-profile` / `backup-*`（含明文密钥的备份）、系统临时目录里的 `cloudops-*` 截图与配置备份、仓库根目录 `*.log`。
+- 【不清除】`node_modules/`、`src/`、`docs/`、`package*.json`、`.git/` 与 git 历史；不调用任何云 API，不改动云账号里的子用户 / AK / 实例。
+- 【坑 1】默认 dry-run 只列清单不删；不加 `--confirm` 一律不会动手，别把「预览了」当成「清完了」。
+- 【坑 2】`--backup` 生成的是**明文密钥副本**，请妥善保管；下次 `npm run clean -- --confirm` 会连同备份目录一起删除（v1.4.0 修掉了「备份目录不在白名单、清除后仍留一份密钥」的问题）。
+- 【坑 3】清除后 `npm run config` 需要重新扫码登录；`.env` 被 `.gitignore` 排除，不会进 git，也不会同步到其它设备。
 
 ---
 
@@ -124,6 +148,11 @@
 ---
 
 ## 五、版本记录
+
+### v1.4.0（2026-12-02）
+- 配置向导补「四种配置状态」状态卡、超时可复活（默认 30 分钟）、`save-config` 防误删护栏；新增 `npm run clean`（P9）与 `npm run test:driver` 独立 profile。
+- 本手册同步新增 P9（离开设备前清除本机数据）；README 增「在其他设备上使用 / 离开设备前清除本机数据 / 四种配置状态」。
+- 详见 [CHANGELOG.md](CHANGELOG.md) `[1.4.0]`。
 
 ### v1.0.0（2026-08-22）
 - 新增 `cdn_task_status`：查询 CDN 刷新任务进度（`done`/`process`/`fail`），替代「等 60 秒盲查」。
