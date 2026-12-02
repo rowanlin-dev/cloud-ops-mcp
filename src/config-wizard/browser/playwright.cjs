@@ -162,6 +162,53 @@ function create(options) {
     return { value };
   }
 
+  /**
+   * 真实鼠标点击（isTrusted=true 的输入事件），区别于在 evaluate 里调 element.click()。
+   * 云控制台部分按钮会校验事件可信度，且模态弹窗必须先真实点掉才能继续读 DOM。
+   */
+  async function click(args = {}) {
+    if (!args.selector && !args.text) throw new Error('click 需要 selector 或 text');
+    const page = await currentPage();
+    const pages = () => page.context().pages().filter(p => !p.isClosed());
+    const before = pages().length;
+
+    if (args.selector) {
+      // 用 locator.first()：云控制台的 :has-text 常匹配到父容器等多个节点，
+      // page.click 的 strict 模式会直接报错，取第一个可见命中更稳。
+      await page.locator(args.selector).first().click({ timeout: 10000 });
+    } else {
+      await page.getByText(args.text, { exact: false }).first().click({ timeout: 10000 });
+    }
+
+    // 云控制台的「使用 RAM 用户 AccessKey」等按钮会开新标签页；
+    // 不切过去的话后续 evaluate 仍停在旧标签（弹窗还在的那个）。
+    await new Promise(r => setTimeout(r, 1200));
+    const after = pages();
+    if (after.length > before) activePage = after[after.length - 1];
+    return { success: true, url: activePage ? activePage.url() : page.url(), newTab: after.length > before };
+  }
+
+  /**
+   * 真实键盘输入（page.fill / press），区别于 evaluate 里直接改 input.value。
+   * 云控制台多为 React 受控组件，必须用真实输入事件才能触发 onChange 校验。
+   */
+  async function fill(args = {}) {
+    if (!args.selector) throw new Error('fill 需要 selector');
+    const page = await currentPage();
+    const loc = page.locator(args.selector).first();
+    if (args.value !== undefined) {
+      await loc.fill(String(args.value), { timeout: 10000 });
+    }
+    if (args.press) await loc.press(args.press, { timeout: 10000 });
+    return { success: true, url: page.url() };
+  }
+
+  async function screenshot() {
+    const page = await currentPage();
+    const buf = await page.screenshot({ type: 'png', fullPage: false });
+    return { data: buf.toString('base64'), mime: 'image/png', url: page.url() };
+  }
+
   async function snapshot() {
     const page = await currentPage();
     const data = await page.evaluate(`(() => ({
@@ -202,6 +249,9 @@ function create(options) {
         case 'navigate': return navigate(args);
         case 'evaluate': return evaluate(args);
         case 'snapshot': return snapshot();
+        case 'click': return click(args);
+        case 'fill': return fill(args);
+        case 'screenshot': return screenshot();
         case 'close': await close(); return { success: true };
         default: throw new Error(`playwright 驱动不支持的动作: ${action}`);
       }

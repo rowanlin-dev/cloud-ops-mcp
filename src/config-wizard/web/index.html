@@ -20,6 +20,63 @@
       <span class="status-action"></span>
     </div>
 
+    <!-- 配置状态卡：四种状态（未配置 / 部分中断 / 配置完 / 再配另一平台） -->
+    <div id="config-state" class="config-state cs-checking">
+      <div class="cs-head">
+        <span id="cs-badge" class="cs-badge">正在检查配置</span>
+        <span id="cs-phase" class="cs-phase"></span>
+      </div>
+      <p id="cs-summary" class="cs-summary">正在读取本机已保存的配置…</p>
+      <div id="cs-items" class="cs-items"></div>
+      <p id="cs-hint" class="cs-hint"></p>
+      <div id="cs-actions" class="cs-actions"></div>
+    </div>
+
+    <!-- 常驻安全说明：不是免责声明，是「不上传敏感数据」的明确承诺 -->
+    <div class="safety-bar">
+      <span class="safety-icon">shield</span>
+      <div class="safety-text">
+        <strong>你的凭据只留在本机</strong>
+        <span>向导只监听 127.0.0.1，不接受外部/跨域访问；AccessKey 与 SSH 凭据只写入本机 <code>.env</code>（已被 .gitignore 排除），不提交 git、不上传任何第三方；不创建完全权限的主账号密钥，只使用最小权限的 RAM 子用户。</span>
+      </div>
+      <button class="safety-toggle" onclick="toggleSafetyDetail(this)">详细说明</button>
+    </div>
+    <div id="safety-detail" class="safety-detail" style="display:none;">
+      <ul>
+        <li>短信 / MFA 验证码由你<strong>直接在阿里云页面输入并提交给阿里云</strong>，向导不读取、不缓存、不上传验证码。</li>
+        <li>实时画面只在本机内存与本页面之间传输，不落盘、不缓存；验证码输入期间自动暂停刷新，避免摄入码值。</li>
+        <li>浏览器登录态保存在本机配置目录，向导不读取 cookie 内容，也不做任何遥测或数据上报。</li>
+        <li>页面上也不会明文显示已保存的密钥：输入框默认为空并显示脱敏标识，留空即保留、输入即替换；要核对内容可点「显示」，仅在你主动点击时短暂可见。</li>
+        <li>日志里不出现密钥（只显示完整脱敏标识如 LTAI****KMXW）。截图与临时文件只写系统临时目录，不进仓库。</li>
+        <li>这台设备若不再由你使用（离职 / 换机），运行 <code>npm run clean</code> 可预览将清除的本机数据，加 <code>--confirm</code> 才真正删除；仓库代码、git 历史与云账号资源都不会被改动。</li>
+      </ul>
+    </div>
+
+    <!-- 人工介入点：可视 + 醒目提示 + 继续/取消 -->
+    <div id="user-action" class="user-action" style="display:none;">
+      <div class="ua-head">
+        <span id="ua-badge" class="ua-badge">需要你确认</span>
+        <span class="ua-phase" id="ua-phase"></span>
+      </div>
+      <p id="ua-message" class="ua-message"></p>
+      <p id="ua-hint" class="ua-hint"></p>
+      <div class="ua-view">
+        <div class="ua-view-head">
+          <span>浏览器实时画面</span>
+          <span id="ua-view-note" class="ua-view-note"></span>
+          <button class="btn-sm" id="ua-pause-btn" onclick="toggleLiveView()">暂停画面</button>
+          <button class="btn-sm" onclick="refreshLiveView()">刷新一次</button>
+        </div>
+        <img id="ua-screenshot" alt="浏览器当前画面" />
+      </div>
+      <p id="ua-safety" class="ua-safety"></p>
+      <div class="ua-buttons">
+        <button class="btn-primary" id="ua-continue" onclick="continueUserAction()">我已完成，继续</button>
+        <button class="btn-secondary" onclick="cancelUserAction()">取消（不创建任何东西）</button>
+        <button class="btn-secondary" id="ua-restart" onclick="restartInterrupted()" style="display:none;">重新开始这一步</button>
+      </div>
+    </div>
+
     <!-- 主界面 -->
     <div id="main-panel">
 
@@ -31,13 +88,13 @@
         <div class="platform-buttons">
           <button id="btn-aliyun" class="btn-platform aliyun" onclick="startAutoConfig('aliyun')">
             <span class="platform-icon">aliyun</span>
-            <span class="platform-name">阿里云全自动配置</span>
+            <span class="platform-name">阿里云全自动配置 <span id="badge-aliyun" class="platform-badge"></span></span>
             <span class="platform-desc">自动获取 ECS + SWAS 轻量服务器 + AccessKey</span>
           </button>
 
           <button id="btn-tencent" class="btn-platform tencent" onclick="startAutoConfig('tencent')">
             <span class="platform-icon">tencent</span>
-            <span class="platform-name">腾讯云全自动配置</span>
+            <span class="platform-name">腾讯云全自动配置 <span id="badge-tencent" class="platform-badge"></span></span>
             <span class="platform-desc">自动获取 CVM 实例 + API密钥</span>
           </button>
         </div>
@@ -150,11 +207,13 @@
           </div>
           <div class="config-row">
             <label>AccessKeyId:</label>
-            <input type="text" id="aliyun-ak" placeholder="LTAI... 自动获取或手动粘贴">
+            <input type="password" id="aliyun-ak" autocomplete="off" spellcheck="false" placeholder="还没保存；粘贴新的 AccessKeyId 后保存">
+            <button type="button" class="btn-sm btn-reveal" onclick="toggleSecret('aliyun-ak', this)">显示</button>
           </div>
           <div class="config-row">
             <label>AccessKeySecret:</label>
-            <input type="text" id="aliyun-sk" placeholder="自动获取或手动粘贴">
+            <input type="password" id="aliyun-sk" autocomplete="off" spellcheck="false" placeholder="还没保存；粘贴新的 AccessKeySecret 后保存">
+            <button type="button" class="btn-sm btn-reveal" onclick="toggleSecret('aliyun-sk', this)">显示</button>
           </div>
           <div class="config-row">
             <label>Region:</label>
@@ -177,11 +236,13 @@
           </div>
           <div class="config-row">
             <label>SecretId:</label>
-            <input type="text" id="tencent-id" placeholder="AKID... 自动获取或手动粘贴">
+            <input type="password" id="tencent-id" autocomplete="off" spellcheck="false" placeholder="还没保存；粘贴新的 SecretId 后保存">
+            <button type="button" class="btn-sm btn-reveal" onclick="toggleSecret('tencent-id', this)">显示</button>
           </div>
           <div class="config-row">
             <label>SecretKey:</label>
-            <input type="text" id="tencent-key" placeholder="自动获取或手动粘贴">
+            <input type="password" id="tencent-key" autocomplete="off" spellcheck="false" placeholder="还没保存；粘贴新的 SecretKey 后保存">
+            <button type="button" class="btn-sm btn-reveal" onclick="toggleSecret('tencent-key', this)">显示</button>
           </div>
           <div class="config-row">
             <label>Region:</label>
@@ -205,6 +266,33 @@
         </div>
       </div>
 
+      <!-- 补齐服务器清单（部分配置 / 中断时由状态卡唤起） -->
+      <div id="fill-servers-panel" class="section" style="display:none;">
+        <h2>补齐服务器清单</h2>
+        <p class="section-desc">此前已从云控制台读到实例，但流程中断没写入配置。在这里补上，已有的云密钥不会改动。</p>
+        <div class="config-row">
+          <label>服务器（每行一台，格式：名称,IP,类型）：</label>
+        </div>
+        <textarea id="known-servers" rows="5" style="width:100%;font-family:monospace;font-size:12px;padding:8px;" placeholder="web-prod,203.0.113.10,ecs"></textarea>
+        <div class="action-buttons" style="margin-top:10px;">
+          <button class="btn-primary" onclick="saveKnownServers()">写入服务器清单</button>
+          <button class="btn-secondary" onclick="document.getElementById('fill-servers-panel').style.display='none'">取消</button>
+        </div>
+        <p id="known-servers-result" class="block-desc"></p>
+      </div>
+
+      <!-- 清除本机数据（离职 / 换设备） -->
+      <div id="cleanup-panel" class="section" style="display:none;">
+        <h2>清除本机数据</h2>
+        <p class="section-desc">这台设备如果不再由你使用，可以在这里删除本机保存的密钥、浏览器登录态和临时截图。仓库代码、git 历史与云账号里的资源都不会被改动。</p>
+        <div id="cleanup-list" class="cleanup-list"></div>
+        <div class="action-buttons" style="margin-top:10px;">
+          <button class="btn-secondary" id="btn-cleanup-confirm" onclick="doCleanup()">确认清除以上本机数据</button>
+          <button class="btn-secondary" onclick="document.getElementById('cleanup-panel').style.display='none'">暂不清除</button>
+        </div>
+        <p id="cleanup-result" class="block-desc"></p>
+      </div>
+
       <!-- 完成提示 -->
       <div id="done-panel" class="section" style="display:none;">
         <div class="success-box">
@@ -226,6 +314,12 @@
 
     </div>
   </div>
+
+  <!-- 配置变化时的轻提示：说明页面已自动同步，不需要用户手动刷新 -->
+  <div id="sync-toast" class="sync-toast" role="status" aria-live="polite">
+    <span>配置已自动同步</span>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>

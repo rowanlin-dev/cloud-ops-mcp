@@ -28,7 +28,7 @@ import { logger } from "./utils/logger.js";
 // === 创建 MCP Server 实例 ===
 const server = new McpServer({
   name: "cloud-ops-mcp",
-  version: "1.2.0",
+  version: "1.4.0",
 });
 
 // === 启动信息 ===

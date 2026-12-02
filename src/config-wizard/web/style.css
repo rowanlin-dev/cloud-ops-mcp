@@ -121,6 +121,21 @@ header h1 {
   cursor: not-allowed;
 }
 
+/* v1.4.1：已配置的平台卡片降级为「次要行动」，避免看起来像还要再点一次才算完成 */
+.btn-platform.is-configured {
+  border-style: dashed;
+  border-color: #cfe0d4;
+  background: #fbfdfc;
+}
+.btn-platform.is-configured:hover {
+  border-color: #8dbf9f;
+  box-shadow: 0 3px 10px rgba(46,158,91,0.12);
+  transform: none;
+}
+.btn-platform.is-configured .platform-desc {
+  color: #5d7a67;
+}
+
 .btn-platform.aliyun:hover { border-color: #ff6a00; box-shadow: 0 4px 12px rgba(255,106,0,0.15); }
 .btn-platform.tencent:hover { border-color: #00a4ff; box-shadow: 0 4px 12px rgba(0,164,255,0.15); }
 
@@ -318,6 +333,42 @@ header h1 {
   box-shadow: 0 0 0 2px rgba(52,152,219,0.15);
 }
 
+/* 密钥显示切换：默认遮蔽，用户主动点才短暂可见 */
+.config-row .btn-reveal {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  font-size: 12px;
+  background: #f2f5f8;
+  border: 1px solid #dbe3ea;
+  color: #4a5a6a;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.config-row .btn-reveal:hover { background: #e8eff5; }
+
+/* 配置已自动同步的轻提示 */
+.sync-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  font-size: 13px;
+  color: #1e7d45;
+  background: #f0faf4;
+  border: 1px solid #bfe3cd;
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(30,125,69,0.14);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity .2s ease, transform .2s ease;
+  pointer-events: none;
+}
+.sync-toast.show { opacity: 1; transform: translateY(0); }
+
 /* 服务器列表 */
 .server-list {
   display: flex;
@@ -327,13 +378,53 @@ header h1 {
 
 .server-item {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
-  align-items: center;
   background: white;
   border: 1px solid #e3e6ea;
   border-radius: 6px;
   padding: 8px;
+}
+
+/* 三行：① 基本信息 ② 凭据 ③ 状态+提示。用 grid 固定列宽，避免 flex 撑开后换行错位 */
+.server-item .s-row-main {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.7fr) minmax(120px, 1.7fr) 92px 68px 86px auto;
+  gap: 6px;
+  align-items: center;
+}
+.server-item .s-row-main input,
+.server-item .s-row-main select { width: 100%; min-width: 0; }
+
+.server-item .s-row-cred {
+  display: grid;
+  grid-template-columns: 1fr 160px;
+  gap: 6px;
+  align-items: center;
+}
+.server-item .s-row-cred input { width: 100%; min-width: 0; }
+.server-item .s-row-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.server-item .s-row-state {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.server-item .s-row-state.s-saved { color: #1e7d45; background: #f0faf4; border-color: #bfe3cd; }
+.server-item .s-row-state.s-dirty { color: #8a4b00; background: #fff3dc; border-color: #f0d7a0; }
+.server-item .s-row-state.s-warn  { color: #a5301f; background: #fff1ef; border-color: #f3c7c0; }
+.server-item .s-row-tip {
+  flex: 1 1 220px;
+  font-size: 11.5px;
+  color: #7b8794;
+  line-height: 1.5;
 }
 
 .server-item input,
@@ -566,3 +657,130 @@ header h1 {
 .db-item .d-user,
 .db-item .d-port,
 .db-item .d-ssh { flex: 0 0 auto; }
+
+/* ─── 安全说明条：常驻，明确「不上传敏感数据」的承诺 ─────────────────────── */
+.safety-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: #f0f9f4;
+  border: 1px solid #ccebd9;
+  border-left: 4px solid #27ae60;
+  border-radius: 6px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+}
+.safety-icon {
+  flex: 0 0 auto;
+  background: #27ae60;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 4px;
+  padding: 2px 6px;
+  letter-spacing: .5px;
+}
+.safety-text { flex: 1; font-size: 13px; color: #2c3e50; }
+.safety-text strong { display: block; color: #1e7d45; margin-bottom: 2px; }
+.safety-text code {
+  background: #e3f3e9; padding: 1px 4px; border-radius: 3px;
+  font-size: 12px; color: #1e7d45;
+}
+.safety-toggle {
+  flex: 0 0 auto; background: transparent; border: 1px solid #27ae60;
+  color: #1e7d45; border-radius: 4px; padding: 4px 10px;
+  font-size: 12px; cursor: pointer;
+}
+.safety-toggle:hover { background: #e3f3e9; }
+.safety-detail {
+  background: #fafdfb; border: 1px solid #d9eee2; border-radius: 6px;
+  padding: 10px 14px 10px 30px; margin-bottom: 16px; font-size: 12.5px; color: #3d5648;
+}
+.safety-detail li { margin: 4px 0; }
+
+/* ─── 人工介入点：可视 + 醒目提示 ─────────────────────────────────────────── */
+.user-action {
+  border: 2px solid #e67e22;
+  border-radius: 8px;
+  background: #fffaf3;
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: 0 2px 10px rgba(230,126,34,.12);
+}
+.user-action.ua-confirm { border-color: #e74c3c; background: #fff6f5; }
+.user-action.ua-mfa { border-color: #8e44ad; background: #fbf6fd; }
+.ua-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.ua-badge {
+  background: #e67e22; color: #fff; font-size: 12px; font-weight: 700;
+  padding: 3px 10px; border-radius: 4px;
+}
+.ua-confirm .ua-badge { background: #e74c3c; }
+.ua-mfa .ua-badge { background: #8e44ad; }
+.ua-phase { font-size: 12px; color: #888; }
+.ua-message { font-size: 16px; font-weight: 700; color: #2c3e50; margin-bottom: 6px; }
+.ua-hint { font-size: 13px; color: #555; margin-bottom: 12px; }
+.ua-view { border: 1px solid #e6d5c3; border-radius: 6px; overflow: hidden; background: #fff; }
+.ua-view-head {
+  display: flex; align-items: center; gap: 8px;
+  background: #f7efe6; padding: 6px 10px; font-size: 12px; color: #6b5847;
+}
+.ua-view-note { flex: 1; font-style: italic; color: #96795c; }
+.ua-view-head .btn-sm { padding: 3px 8px; font-size: 11px; }
+#ua-screenshot { display: block; width: 100%; height: auto; max-height: 420px; object-fit: contain; background: #fafafa; }
+.ua-safety {
+  font-size: 12px; color: #1e7d45; background: #eef8f1;
+  border-left: 3px solid #27ae60; border-radius: 4px;
+  padding: 8px 10px; margin: 12px 0;
+}
+.ua-buttons { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* ─── v1.4.0 · 配置状态卡（四状态）────────────────────────────────────────── */
+.config-state {
+  border: 1px solid #d6e0ec; border-left: 4px solid #4a90d9;
+  background: #f6faff; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px;
+}
+.config-state.cs-checking { border-left-color: #9aa7b4; background: #f7f8fa; }
+.config-state.cs-empty    { border-left-color: #4a90d9; background: #f6faff; }
+.config-state.cs-partial  { border-left-color: #e0a800; background: #fffbf0; }
+.config-state.cs-complete { border-left-color: #27ae60; background: #f4fbf6; }
+.config-state.cs-running  { border-left-color: #8e44ad; background: #fbf7fd; }
+.cs-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.cs-badge {
+  font-size: 12px; font-weight: 700; color: #fff; background: #4a90d9;
+  padding: 3px 10px; border-radius: 4px;
+}
+.cs-empty    .cs-badge { background: #4a90d9; }
+.cs-partial  .cs-badge { background: #d99b00; }
+.cs-complete .cs-badge { background: #27ae60; }
+.cs-running  .cs-badge { background: #8e44ad; }
+.cs-checking .cs-badge { background: #9aa7b4; }
+.cs-phase { font-size: 12px; color: #7d8792; }
+.cs-summary { font-size: 14px; font-weight: 600; color: #2c3e50; margin: 4px 0 8px; line-height: 1.6; }
+.cs-items { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.cs-item {
+  font-size: 12px; padding: 4px 10px; border-radius: 14px;
+  background: #fff; border: 1px solid #dce6f0; color: #44546a;
+}
+.cs-item.ok   { border-color: #bfe3cd; background: #f0faf4; color: #1e7d45; }
+.cs-item.miss { border-color: #f0d7a0; background: #fff8e8; color: #96690a; }
+.cs-hint { font-size: 12.5px; color: #5c6b7a; line-height: 1.6; margin: 6px 0; }
+.cs-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.cs-actions button { font-size: 12px; padding: 6px 12px; }
+.platform-badge {
+  font-size: 11px; font-weight: 600; margin-left: 6px;
+  padding: 1px 7px; border-radius: 10px; background: #e8f3ea; color: #1e7d45;
+}
+.cleanup-list { font-size: 12.5px; color: #44546a; }
+.cleanup-list .cl-item {
+  padding: 6px 10px; border-bottom: 1px solid #edf1f5; display: flex; gap: 8px;
+}
+.cleanup-list .cl-item span:first-child { flex: 1; }
+.cleanup-list .cl-size { color: #8a95a1; font-variant-numeric: tabular-nums; }
+.ua-expired-note {
+  font-size: 12.5px; color: #8a4b00; background: #fff3dc;
+  border-left: 3px solid #e0a800; border-radius: 4px; padding: 8px 10px; margin: 10px 0;
+}
+.ua-auto-check {
+  font-size: 12.5px; color: #1a6b3a; background: #eafaf0;
+  border-left: 3px solid #2e9e5b; border-radius: 4px; padding: 8px 10px; margin: 10px 0;
+}
