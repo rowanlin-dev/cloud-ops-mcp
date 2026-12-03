@@ -6,7 +6,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A5%2018-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-Model%20Context%20Protocol-6f42c1)](https://modelcontextprotocol.io/)
-![Tools](https://img.shields.io/badge/tools-26-ff6b35)
+![Tools](https://img.shields.io/badge/tools-29-ff6b35)
 [![Alibaba Cloud](https://img.shields.io/badge/Alibaba%20Cloud-ECS%20%2B%20SWAS-ff6a00)](https://www.aliyun.com/)
 [![Tencent Cloud](https://img.shields.io/badge/Tencent%20Cloud-CVM%20%2B%20Lighthouse-0052d9)](https://cloud.tencent.com/)
 [![GitHub stars](https://img.shields.io/github/stars/rowanlin-dev/cloud-ops-mcp?style=social)](https://github.com/rowanlin-dev/cloud-ops-mcp/stargazers)
@@ -14,7 +14,7 @@
 
 > **一个 MCP Server，同时管理阿里云 + 腾讯云**：SSH 远程执行、项目部署、MySQL 查询、远程文件、ECS/SWAS/CVM/Lighthouse 实例、DNSPod 解析、CDN 刷新 —— **29 个工具**，注册一次，Claude Code / Cursor / Cline / WorkBuddy 等任意 MCP 客户端通用。
 >
-> **One MCP server for both Alibaba Cloud and Tencent Cloud.** 26 tools covering SSH execution, project deployment, MySQL queries, remote files, instance inventory (ECS / SWAS / CVM / Lighthouse), DNSPod and CDN — register once, works with any MCP-compatible client.
+> **One MCP server for both Alibaba Cloud and Tencent Cloud.** 29 tools covering SSH execution, project deployment, MySQL provisioning, remote files, instance inventory (ECS / SWAS / CVM / Lighthouse), DNSPod and CDN — register once, works with any MCP-compatible client.
 
 ---
 
@@ -24,15 +24,17 @@ CloudOps MCP Server is a [Model Context Protocol](https://modelcontextprotocol.i
 
 Instead of you copying console instructions back and forth, you say *"check disk usage on my Guangzhou server"* or *"deploy the latest commit to prod and purge the CDN"*, and the agent executes it over **SSH** and the **cloud APIs**.
 
-**26 tools across six domains:**
+**29 tools across eight domains:**
 
 | Domain | What the agent can do |
 |--------|----------------------|
 | **Server** | run shell commands, read system info (CPU / memory / disk), register hosts at runtime |
-| **Deploy** | `git pull` → build → restart, Docker, or your own shell script |
+| **Deploy** | `git pull` → build → restart, Docker, or your own shell script; upload a whole local directory to the server |
+| **Provision** | read-only environment scan, idempotent MySQL database & user provisioning (stops on password mismatch) |
 | **Database** | query MySQL (optionally through an SSH tunnel), list databases and tables |
 | **Files** | list / read / write / grep remote files |
 | **Cloud** | inventory Alibaba Cloud **ECS + SWAS** and Tencent Cloud **CVM + Lighthouse**, multi-region |
+| **COS** | Tencent Cloud COS bucket ACL / policy inspection and public-read check |
 | **DNS & CDN** | DNSPod record CRUD, CDN domain list, cache purge, purge task polling |
 
 **Quick start (English):**
@@ -131,7 +133,7 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 
 - [English TL;DR](#english) · [为什么需要它](#why) · [对比替代方案](#compare) · [真实会话示例](#demo) · [支持的客户端](#clients)
 - [版本](#版本) · [文档导航](#文档导航)
-- [工具总览（26 个）](#tools)
+- [工具总览（29 个）](#tools)
 - [一键安装（复制粘贴给 AI）](#quick-install)
 - [手动安装](#manual-install) · [配置向导](#wizard)
 - [四种配置状态](#wizard-states) · [在其他设备上使用](#portability) · [离开设备前清除本机数据](#cleanup)
@@ -157,15 +159,18 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 
 ---
 
-## <a id="tools"></a>工具总览（26 个）
+## <a id="tools"></a>工具总览（29 个）
 
 | 模块 | 工具 | 说明 |
 |------|------|------|
-| 服务器管理 | `server_exec`, `server_info`, `server_list`, `server_add` | SSH 远程执行命令、系统信息、服务器列表、**运行时注册服务器** |
-| 项目部署 | `deploy_project`, `deploy_status` | Git 拉取/构建/重启、Docker 部署、**自定义脚本（script）部署** |
+| 服务器管理 | `server_exec`, `server_info`, `server_list`, `server_add`, `server_scan` | SSH 远程执行命令、系统信息、服务器列表、**运行时注册服务器**、**只读环境探测** |
+| 项目部署 | `deploy_project`, `deploy_status` | Git 拉取/构建/重启、Docker 部署、**自定义脚本（script）部署**、**幂等跳过已最新** |
+| 本机上传 | `upload_dir` | **本机目录整体上传到服务器**（SFTP、默认排除 `.env`/`node_modules`/`.git`），闭环「本机开发→部署上线」 |
+| 环境准备 | `db_provision` | **幂等建库建用户**（密码不符停等、须显式 rotate），纯只读探测用 `server_scan` |
 | 数据库 | `db_query`, `db_list_tables`, `db_list_databases` | SQL 查询、表管理（支持 SSH 隧道） |
 | 文件管理 | `file_list`, `file_read`, `file_write`, `file_search` | 远程文件列表/读写/搜索 |
 | 云平台 | `cloud_list_instances`, `cloud_instance_info` | 阿里云 ECS + SWAS(轻量) + 腾讯云 CVM + **Lighthouse(轻量)** |
+| COS | `cos_get_bucket_acl`, `cos_get_bucket_policy`, `cos_set_bucket_private`, `cos_check_public_read` | 腾讯云 COS 存储桶 ACL/策略读取、**一键改私有**、公网读检查 |
 | DNS/CDN | `dns_list_domains`, `dns_list_records`, `dns_create_record`, `dns_delete_record`, `cdn_list_domains`, `cdn_refresh`, `cdn_task_status` | 腾讯云 DNSPod 解析 + CDN 加速域名/缓存刷新/**刷新任务进度查询** |
 
 ## <a id="quick-install"></a>一键安装（复制粘贴给 AI）⭐ 推荐
@@ -591,13 +596,17 @@ AI Agent（任意支持 MCP 的客户端，如 Claude / Cursor / WorkBuddy）
     MCP Protocol (stdio)
         │
 CloudOps MCP Server (TypeScript + tsx)
-   │       │       │       │       │       │
- server   deploy    db     file    cloud    dnscdn   ← 工具模块 (26 tools)
-   │       │       │       │       │       │
-   SSH    MySQL   Git   AliSDK  TcSDK   DNSPod/CDN SDK
-   │       │       │       │       │       │
-   Alibaba Cloud / Tencent Cloud                  ← 目标云平台
-   (ECS, SWAS, CVM, Lighthouse, CDN, DNSPod)
+  ├─ server       → SSH 远程执行 / 系统信息 / 环境探测(server_scan)
+  ├─ deploy       → Git 拉取 / Docker / 脚本 / 幂等跳过
+  ├─ provision    → 幂等建库建用户(db_provision)
+  ├─ transfer     → 本机目录上传(upload_dir, SFTP)
+  ├─ db           → SQL 查询 / 表管理(SSH 隧道)
+  ├─ file         → 远程文件列表 / 读写 / 搜索
+  ├─ cloud        → 阿里云 ECS+SWAS / 腾讯云 CVM+Lighthouse
+  ├─ cos          → COS 桶 ACL/策略 / 公网读检查
+  └─ dnscdn       → DNSPod 解析 / CDN 刷新与任务查询
+                                          ← 共 29 个工具
+                    目标云平台：Alibaba Cloud / Tencent Cloud
 
 浏览器驱动层（可选）── playwright / cdp / webbridge，兜底无公开 API 的控制台操作
 ```
