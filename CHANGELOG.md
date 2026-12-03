@@ -10,6 +10,7 @@
 - **`db_query` 的表头永远是 `COL`**：`buildMySqlArgs()` 用 `-s`（silent）想只去掉表头，但 `-s` 会连列名一起吞掉，即使去掉 `-N` 也拿不到列名。改为 `-B`（batch）按需配 `-N`，`db_query` 走 `-B` 不带 `-N`，结果表头显示真实列名；其他工具仍用 `-N` 保持纯数据行，解析逻辑不变。
 - **写操作全部报语法错误（ERROR 1064）**：`maxRows` 的 `LIMIT` 被无条件追加到任何 SQL 上，`CREATE TABLE` / `INSERT` / `UPDATE` / `DELETE` 全变成非法语句，容易误判成「没有写权限」。现改为只对 `SELECT`/`WITH`/`SHOW`/`DESCRIBE`/`EXPLAIN` 追加。
 - **`db_list_tables` 列错位**：无 `dbName` 时用的是 `SHOW TABLE STATUS`，其结果集是 `Name/Engine/Version/Row_format/Rows/...`，取 `r[1]`、`r[2]` 就把「引擎」「版本」显示成了「行数」「大小」。统一改走 `information_schema.TABLES` 取固定三列，默认库由 `DATABASES` 配置补上。
+- **`file_list` 永远说「目录为空」**：`sshListFiles()` 解析 `ls -la --time-style=long-iso` 时要求字段数 `>= 9`，但该格式每行固定 8 个字段（权限/链接数/属主/属组/大小/日期/时间/名称），结果**所有不含空格的文件名都被丢弃**，只有名字带空格的才侥幸留下。改为 `>= 8`，并过滤掉 `ls -la` 固定输出的 `.` 与 `..`。
 
 ### 验证
 

@@ -195,13 +195,19 @@ export async function sshListFiles(
 
   for (const line of lines) {
     const parts = line.trim().split(/\s+/);
-    if (parts.length < 9) continue;
+    // `ls -la --time-style=long-iso` 每行是 8 个字段：
+    // 权限 链接数 属主 属组 大小 日期 时间 名称。
+    // 这里原本要求 >= 9，导致「文件名没有空格」的条目全部被丢弃，
+    // 目录看起来永远是空的（只有名字带空格的才侥幸留下）。
+    if (parts.length < 8) continue;
 
     const permissions = parts[0];
     const size = parseInt(parts[4], 10) || 0;
     const date = parts[5];
     const time = parts[6];
     const name = parts.slice(7).join(" ");
+    // ls -la 固定包含这两项，列进结果里没有意义
+    if (name === "." || name === "..") continue;
     const type =
       permissions.startsWith("d")
         ? "directory"
