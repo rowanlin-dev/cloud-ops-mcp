@@ -6,15 +6,15 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A5%2018-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-Model%20Context%20Protocol-6f42c1)](https://modelcontextprotocol.io/)
-![Tools](https://img.shields.io/badge/tools-29-ff6b35)
+![Tools](https://img.shields.io/badge/tools-32-ff6b35)
 [![Alibaba Cloud](https://img.shields.io/badge/Alibaba%20Cloud-ECS%20%2B%20SWAS-ff6a00)](https://www.aliyun.com/)
 [![Tencent Cloud](https://img.shields.io/badge/Tencent%20Cloud-CVM%20%2B%20Lighthouse-0052d9)](https://cloud.tencent.com/)
 [![GitHub stars](https://img.shields.io/github/stars/rowanlin-dev/cloud-ops-mcp?style=social)](https://github.com/rowanlin-dev/cloud-ops-mcp/stargazers)
 [![Last commit](https://img.shields.io/github/last-commit/rowanlin-dev/cloud-ops-mcp)](https://github.com/rowanlin-dev/cloud-ops-mcp/commits/main)
 
-> **一个 MCP Server，同时管理阿里云 + 腾讯云**：SSH 远程执行、项目部署、MySQL 查询、远程文件、ECS/SWAS/CVM/Lighthouse 实例、DNSPod 解析、CDN 刷新 —— **29 个工具**，注册一次，Claude Code / Cursor / Cline / WorkBuddy 等任意 MCP 客户端通用。
+> **一个 MCP Server，同时管理阿里云 + 腾讯云**：SSH 远程执行、项目部署、MySQL 查询、远程文件、ECS/SWAS/CVM/Lighthouse 实例、DNSPod 解析、CDN 刷新 —— **32 个工具**，注册一次，Claude Code / Cursor / Cline / WorkBuddy 等任意 MCP 客户端通用。
 >
-> **One MCP server for both Alibaba Cloud and Tencent Cloud.** 29 tools covering SSH execution, project deployment, MySQL provisioning, remote files, instance inventory (ECS / SWAS / CVM / Lighthouse), DNSPod and CDN — register once, works with any MCP-compatible client.
+> **One MCP server for both Alibaba Cloud and Tencent Cloud.** 32 tools covering SSH execution, project deployment, MySQL provisioning, remote files, instance inventory (ECS / SWAS / CVM / Lighthouse), DNSPod and CDN — register once, works with any MCP-compatible client.
 
 ---
 
@@ -24,7 +24,7 @@ CloudOps MCP Server is a [Model Context Protocol](https://modelcontextprotocol.i
 
 Instead of you copying console instructions back and forth, you say *"check disk usage on my Guangzhou server"* or *"deploy the latest commit to prod and purge the CDN"*, and the agent executes it over **SSH** and the **cloud APIs**.
 
-**29 tools across eight domains:**
+**32 tools across nine domains:**
 
 | Domain | What the agent can do |
 |--------|----------------------|
@@ -36,6 +36,7 @@ Instead of you copying console instructions back and forth, you say *"check disk
 | **Cloud** | inventory Alibaba Cloud **ECS + SWAS** and Tencent Cloud **CVM + Lighthouse**, multi-region |
 | **COS** | Tencent Cloud COS bucket ACL / policy inspection and public-read check |
 | **DNS & CDN** | DNSPod record CRUD, CDN domain list, cache purge, purge task polling |
+| **Credentials** | audit credential exposure, revoke SSH public keys on servers, whitelist-purge local secrets (dry-run by default) |
 
 **Quick start (English):**
 
@@ -70,7 +71,7 @@ AI 已经会写代码、会查文档，但一到「把东西真正跑到服务�
 |------|:--------:|:--------:|:------------:|:----------------:|
 | AI 能直接执行并回读结果 | ❌ 需人工搬运 | ❌ | ✅ | ✅ |
 | 跨云（阿里云 + 腾讯云）统一 | ⚠️ 心智切换 | ❌ 两套控制台 | ❌ 各管自家 | ✅ 一个连接器 |
-| SSH / 部署 / MySQL / 远程文件 | ✅ 手写命令 | ⚠️ 部分 | ❌ 多为只读运维 API | ✅ 29 个工具覆盖 |
+| SSH / 部署 / MySQL / 远程文件 | ✅ 手写命令 | ⚠️ 部分 | ❌ 多为只读运维 API | ✅ 32 个工具覆盖 |
 | DNS 解析 + CDN 刷新 | ❌ 得进控制台 | ✅ 手动 | ⚠️ 覆盖不一 | ✅ 工具化，不开控制台 |
 | 轻量应用服务器（SWAS / Lighthouse） | ✅ | ✅ | ⚠️ 覆盖不一 | ✅ 与 ECS / CVM 一并支持 |
 | 危险命令拦截 + 审计日志 | ❌ | — | 视实现 | ✅ 内置 |
@@ -80,7 +81,7 @@ AI 已经会写代码、会查文档，但一到「把东西真正跑到服务�
 
 ### <a id="demo"></a>一次真实会话长什么样
 
-不列功能清单，直接看 AI 拿到这 29 个工具后**实际会做什么**：
+不列功能清单，直接看 AI 拿到这 32 个工具后**实际会做什么**：
 
 ```text
 你：把 dev 分支最新代码部署到广州那台轻量服务器，然后刷新 CDN
@@ -133,7 +134,7 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 
 - [English TL;DR](#english) · [为什么需要它](#why) · [对比替代方案](#compare) · [真实会话示例](#demo) · [支持的客户端](#clients)
 - [版本](#版本) · [文档导航](#文档导航)
-- [工具总览（29 个）](#tools)
+- [工具总览（32 个）](#tools)
 - [一键安装（复制粘贴给 AI）](#quick-install)
 - [手动安装](#manual-install) · [配置向导](#wizard)
 - [四种配置状态](#wizard-states) · [在其他设备上使用](#portability) · [离开设备前清除本机数据](#cleanup)
@@ -146,7 +147,7 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 
 ## 版本
 
-- 当前版本：**v1.4.1**（详见 [CHANGELOG.md](CHANGELOG.md)）。
+- 当前版本：**v1.5.0**（详见 [CHANGELOG.md](CHANGELOG.md)）。
 - 维护状态：个人维护（single maintainer），以真实生产运维场景驱动迭代；issue / PR 欢迎，安全披露流程见 [SECURITY.md](./.github/SECURITY.md)。
 
 ## 文档导航
@@ -159,7 +160,7 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 
 ---
 
-## <a id="tools"></a>工具总览（29 个）
+## <a id="tools"></a>工具总览（32 个）
 
 | 模块 | 工具 | 说明 |
 |------|------|------|
@@ -172,21 +173,22 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 | 云平台 | `cloud_list_instances`, `cloud_instance_info` | 阿里云 ECS + SWAS(轻量) + 腾讯云 CVM + **Lighthouse(轻量)** |
 | COS | `cos_get_bucket_acl`, `cos_get_bucket_policy`, `cos_set_bucket_private`, `cos_check_public_read` | 腾讯云 COS 存储桶 ACL/策略读取、**一键改私有**、公网读检查 |
 | DNS/CDN | `dns_list_domains`, `dns_list_records`, `dns_create_record`, `dns_delete_record`, `cdn_list_domains`, `cdn_refresh`, `cdn_task_status` | 腾讯云 DNSPod 解析 + CDN 加速域名/缓存刷新/**刷新任务进度查询** |
+| 凭据治理 | `credential_audit`, `server_revoke_key`, `local_credentials_purge` | **换机/离职前的凭据审计、服务器公钥摘除、本机白名单清理**（写操作默认 dryRun，清理需二次确认） |
 
 ## <a id="quick-install"></a>一键安装（复制粘贴给 AI）⭐ 推荐
 
-> 仓库已公开，任何支持第三方 MCP 的 AI 工具都能直接克隆使用。**把下面这段话原样复制给你的 AI 助手**，它会自己完成：克隆 → 读文档 → 安装依赖 → 配置 → 注册连接器 → 验证 29 个工具。适配 WorkBuddy、Hermes Agent、Claude Code、Codex CLI 等主流 Agent。**比手动安装更快，优先使用。**
+> 仓库已公开，任何支持第三方 MCP 的 AI 工具都能直接克隆使用。**把下面这段话原样复制给你的 AI 助手**，它会自己完成：克隆 → 读文档 → 安装依赖 → 配置 → 注册连接器 → 验证 32 个工具。适配 WorkBuddy、Hermes Agent、Claude Code、Codex CLI 等主流 Agent。**比手动安装更快，优先使用。**
 
 ```text
 请帮我安装并学会使用 CloudOps MCP Server（统一云运维 MCP 连接器，GitHub: https://github.com/rowanlin-dev/cloud-ops-mcp）。
 
 步骤：
 1. 克隆仓库：git clone https://github.com/rowanlin-dev/cloud-ops-mcp.git && cd cloud-ops-mcp
-2. 通读仓库内 README.md 与 OPERATIONS.md，掌握 29 个工具（server_exec / deploy_project / db_query / file_list / cloud_list_instances / dns_list_domains / cdn_refresh / cdn_task_status 等）的能力与用法
+2. 通读仓库内 README.md 与 OPERATIONS.md，掌握 32 个工具（server_exec / deploy_project / db_query / file_list / cloud_list_instances / dns_list_domains / cdn_refresh / cdn_task_status 等）的能力与用法
 3. 安装依赖：npm install
 4. 初始化配置：cp .env.example .env，然后引导我填写最小配置（至少一台 SSH 服务器：host / username / privateKey 或 password；云 AK、数据库等用到再填）
 5. 按下方「各客户端注册方式」把我注册为 MCP 连接器
-6. 验证：重启后应能列出 29 个工具，用 server_info 或 server_exec 测试连通
+6. 验证：重启后应能列出 32 个工具，用 server_info 或 server_exec 测试连通
 
 注意：.env 含云密钥、SSH 私钥路径等敏感信息，绝不可提交到 git（.gitignore 已排除）。
 ```
@@ -247,7 +249,7 @@ mcp_servers:
 
 **Cherry Studio**（图形界面）：设置 → MCP 服务器 → 添加 → 类型选 `STDIO`，命令填 `npx`，参数填 `tsx <路径>/cloud-ops-mcp/src/index.ts`。
 
-> 注册后重启对应 AI 客户端（或执行其 MCP 重载命令，如 Hermes 的 `/reload-mcp`、Claude Code 的 `/mcp`），即可看到 `server_exec`、`deploy_project`、`db_query`、`cdn_refresh` 等 29 个工具。
+> 注册后重启对应 AI 客户端（或执行其 MCP 重载命令，如 Hermes 的 `/reload-mcp`、Claude Code 的 `/mcp`），即可看到 `server_exec`、`deploy_project`、`db_query`、`cdn_refresh` 等 32 个工具。
 
 ## <a id="manual-install"></a>手动安装（快速开始）
 
@@ -604,8 +606,9 @@ CloudOps MCP Server (TypeScript + tsx)
   ├─ file         → 远程文件列表 / 读写 / 搜索
   ├─ cloud        → 阿里云 ECS+SWAS / 腾讯云 CVM+Lighthouse
   ├─ cos          → COS 桶 ACL/策略 / 公网读检查
-  └─ dnscdn       → DNSPod 解析 / CDN 刷新与任务查询
-                                          ← 共 29 个工具
+  ├─ dnscdn       → DNSPod 解析 / CDN 刷新与任务查询
+  └─ credentials  → 凭据审计 / 服务器公钥摘除 / 本机清理
+                                          ← 共 32 个工具
                     目标云平台：Alibaba Cloud / Tencent Cloud
 
 浏览器驱动层（可选）── playwright / cdp / webbridge，兜底无公开 API 的控制台操作
@@ -718,6 +721,32 @@ file_search: 用 grep 搜索文件内容
 参数: server, localDir(本机目录), remoteDir(远端绝对路径), exclude(可选), maxFiles(默认2000)
 用途: 闭环「本机开发/编译完 → 整体传上服务器 → deploy_project 上线」，走 SFTP、二进制安全
 安全: 默认排除 .env/node_modules/.git/dist（传 exclude 只会追加不会覆盖，敏感配置永不上传）；拒绝相对路径与 .. 逃逸
+```
+
+### credential_audit — 凭据暴露面审计（v1.5.0）
+
+```
+参数: checkServers(默认true, 是否检查服务器 authorized_keys), servers(可选, 指定服务器名)
+用途: 换机/离职前盘点「谁能进你的云资产」：本机 .env 明文密钥(只报键名与长度)、~/.ssh 私钥、
+      临时目录明文备份/测试沙箱、向导浏览器登录态；并可选比对服务器公钥与本机公钥指纹
+安全: 纯只读；绝不回显任何密钥内容
+```
+
+### server_revoke_key — 摘除服务器公钥（v1.5.0）
+
+```
+参数: server, key(完整公钥行或 SHA256 指纹), dryRun(默认true)
+用途: 从 ~/.ssh/authorized_keys 幂等移除指定公钥，收回本机对服务器的访问
+安全: 默认只预演；执行前自动备份 .bak；执行后校验目标 0 残留且其它行原样；已不存在则 skipped；
+      若移除后为空会警告「可能被锁在外面」
+```
+
+### local_credentials_purge — 本机凭据清理（v1.5.0）
+
+```
+参数: targets(env|ssh_keys|tmp_backups|wizard_profile), dryRun(默认true), confirm(真实执行须为 "PURGE")
+用途: 按固定白名单清理本机凭据与登录态（含历史测试沙箱目录），不接收任意路径
+安全: 默认预演；两段式确认；删除 .env 后重启 MCP 将无配置（清理的最后一步）
 ```
 
 ### cloud_list_instances — 云实例列表

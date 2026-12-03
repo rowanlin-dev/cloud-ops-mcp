@@ -18,6 +18,7 @@
 | T-08 | 真实云控制台全链路：新版 RAM 引导流程 + 可视人工介入点 + 安全加固（阿里云、腾讯云均闭环；腾讯云由本人验证建密钥，MCP 工具实测鉴权通过） | feat | ✅ 完成 | 2026-12-02 | [20261201-feat-ram-guided](./feature-designs/20261201-feat-ram-guided/) |
 | T-09 | 配置向导生命周期与跨设备可移植性：四状态、超时可复活、防误删、清除本机数据（v1.4.0） | feat | ✅ 完成 | 2026-12-02 | [20261202-feat-wizard-lifecycle](./feature-designs/20261202-feat-wizard-lifecycle/) |
 | T-10 | 幂等判据下沉 MCP 工具 + 本机开发→上传→部署上线闭环（v1.4.1） | feat | ✅ 完成 | 2026-12-03 | [20261203-feat-idempotent-deploy](./feature-designs/20261203-feat-idempotent-deploy/) |
+| T-11 | 云凭据治理：暴露面审计、服务器公钥摘除、本机白名单清理（v1.5.0） | feat | ✅ 完成 | 2026-12-03 | [20261203-feat-credential-governance](./feature-designs/20261203-feat-credential-governance/) |
 
 状态图例：✅ 完成 / 🔄 进行中 / ⏳ 待办 / 🔍 评审中 / ⛔ 阻塞
 
@@ -32,6 +33,7 @@
 | 20261202-feat-wizard-lifecycle | v1.4.0：四状态状态卡、超时默认 30 分钟且可复活、`save-config` 防误删护栏、服务器清单回填、清除本机数据（dry-run/备份/确认/可重复）、驱动自检独立 profile、lock 版本同步。**增量（`06`）**：页面凭据不落地（`/api/get-config` 只回脱敏视图、输入框恒空且 `type=password`、后端拒绝掩码写回、SSH/DB 密码留空即保留）+ 局域自动刷新（`config-status.revision` + 局部重绘 + 不打断输入）。四状态点验 4/4、D1 回归通过、干净目录 `npm ci` + `test:driver` 4/4 + MCP v1.4.0/26 工具通过；D13/D14 实测 6/6 + 11/11 + 四状态 4/4 未退化。**D15**：长跑 7h14m 的实例被一次被打断的 POST 打挂（`readBody().then()` 无 `.catch`，Node 22 下未接管拒绝即退出），已补 `aborted` 收尾 / `failRequest()` / 两条 `.catch` / 进程兜底 / 轮询日志 30s 去重 / `CLOUD_OPS_WIZARD_PORT`，六类坏请求回归 6/6、正常保存 `.env` 逐字节还原。**腾讯云已扫码但自动流程按设计降级手动**（A6 未闭环），需求方明确「待走完流程验证可行以及补充已验证事实后再说提交」，故**本轮未提交、未推送**。 |
 
 | 20261203-feat-idempotent-deploy | v1.4.1：需求方澄清「脚本」= MCP 可用的高准确度工具（非脱离 MCP），纠正上一轮口径偏差。新增 `server_scan`（只读探测）、`db_provision`（幂等建库建用户，密码不符停等、显式 rotate 才改、密码不进参数）、`upload_dir`（本机目录 SFTP 整体上传，.env 默认排除且 exclude 只追加），`deploy_project` 加 `idempotent`（HEAD 已最新整段跳过、远端分支不可读报错而非误 reset）；新增独立脚本 `scripts/provision.ts`/`scripts/deploy.ts`；修配置向导计数徽章恒 0 bug（浏览器实测显示①）。实测：db_provision 四分支、deploy 幂等闭环、server_scan 只读、upload_dir 上传与安全排除全通过；MCP tools/list=29、version=1.4.1。过程中修 5 个真实缺陷（反引号命令替换/HEAD 正则/分支误判/sftpMkdirP 错误码/exclude 覆盖默认）。两次提交推送完毕（006296c/f7e65c6）。测试机 `tencent-test-20261202` 已销毁（三重校验 + 需方确认 + 只读复核），长期轻量服务器保留。 |
+| 20261203-feat-credential-governance | v1.5.0：把「换机/离职前的凭据收回」内化为 MCP 能力。新增 `credential_audit`（只读审计本机密钥/私钥/临时备份/浏览器登录态 + 服务器公钥指纹匹配）、`server_revoke_key`（按指纹幂等摘除 authorized_keys 公钥，默认 dryRun、自动备份、执行后校验）、`local_credentials_purge`（固定白名单清理，dryRun + `confirm:"PURGE"` 二次确认）。实测首次审计即发现临时目录 176 MB 历史测试沙箱含 27 个带真实密钥的文件，补齐目录型残留覆盖。实测：审计准确、测试公钥真实摘除并幂等复跑、92 项预演零删除、临时残留真实清理后复查为 0；tools/list=32。配套 SOP `08-分支-云凭据清理与换机下线SOP.md`，接入 00 索引与 01 主线 S7 收尾。 |
 
 ## 待办优先级建议
 
@@ -45,3 +47,4 @@
 3. **T-03 动态 OpenAPI**（🔍 评审中）：设计已出（`01`/`02`），等待拍板两件事 —— ① v1 是否只做阿里云（腾讯云无公开元数据接口，实测确认）；② 写操作闸的口径（默认要 `confirm`，是否再加白名单）。评审通过后按 `02` §8 的五步实施。
 4. **T-05 审计查询**：成本最低、闭环最完整 —— T-01 只写入不读回，AI 无法自查历史命令。
 8. **T-10 已完成**（✅ 2026-12-03）：判据下沉 MCP 工具（26→29，v1.4.1）+ 本机上线闭环 + 独立脚本 + 计数 bug。实测 db_provision 四分支、deploy 幂等闭环、server_scan、upload_dir 全通过；MCP tools/list=29。两次提交推送（006296c/f7e65c6）+ 本轮设计台账归档。测试机已销毁，长期轻量服务器保留。
+9. **T-11 已完成**（✅ 2026-12-03）：凭据治理三工具（29→32，v1.5.0）：审计、服务器公钥摘除、本机白名单清理。实测首次审计发现 176 MB 含密钥沙箱并清除；测试公钥真实摘除后幂等复跑 skipped；92 项预演零删除；tools/list=32。配套 SOP `08-分支-云凭据清理与换机下线SOP.md`。**提交推送待需方确认**（按铁律 4）。

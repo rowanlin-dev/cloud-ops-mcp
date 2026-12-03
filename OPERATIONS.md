@@ -136,6 +136,18 @@
 - 【闭环】`本机写代码 → upload_dir 整体上传 → deploy_project 构建重启 → server_scan/deploy_status 自检`。上传后若项目需要 `.env`，须在服务器上单独配置，不从本机带过去。
 - 【独立脚本】同样的判据也固化为不依赖 Harness 的脚本：`npm run provision` / `npm run deploy`，默认 `--plan` 只探测不写、`--json` 出结构化结果，退出码 0 达成 / 2 待决策 / 3 失败。可与 MCP 工具二选一使用。
 
+### P11 凭据清理：换机/离职前收回访问权（v1.5.0 新增）
+- 【目标】人离开这台设备前，把「能进入云账号与生产服务器」的三条通道收回：云 API 密钥、SSH 公钥、浏览器登录态。工具只负责能量化的部分，云侧作废仍需本人在控制台完成。
+- 【原则】**作废凭据 > 删文件**。删文件对抗不了磁盘恢复与未知副本；云侧作废让所有副本立即失效。顺序：云侧作废 → 服务器摘公钥 → 本机清理 → 实测验证。
+- 【盘点】`credential_audit(checkServers=true)`——本机明文密钥（只报键名与长度）、`~/.ssh` 私钥、临时明文备份/测试沙箱、向导浏览器登录态；并比对服务器 `authorized_keys` 与本机公钥指纹，直接指出「哪台服务器上有你的公钥」。
+- 【摘公钥】`server_revoke_key(server, key=完整公钥行或 SHA256 指纹, dryRun=false)`——默认 `dryRun` 只预演；执行前自动备份 `.bak`，执行后校验目标 0 残留且其它行原样；已不存在则 skipped；摘空时警告可能锁死（保留云控制台网页终端兜底）。
+- 【清本机】`local_credentials_purge(targets=[env|ssh_keys|tmp_backups|wizard_profile], dryRun=false, confirm="PURGE")`——固定白名单，不接受任意路径；默认预演；覆盖含 `.env` 副本的 `cloudops-*` 历史测试沙箱目录。
+- 【云侧作废（人工）】腾讯云 CAM / 阿里云 RAM 删除或禁用 `cloud-ops-mcp` 子用户密钥——需账号安全验证，不可代做。若项目另有独立密钥（如 COS 专用子用户），确认是否同源；不同源则单独轮换。
+- 【验证】旧私钥 SSH 应 `Permission denied (publickey)`；旧 AK 调云 API 应鉴权失败；`credential_audit` 复跑应无明文密钥/私钥/登录态/临时备份。**删文件成功不等于通道关闭，必须用旧凭据实测被拒。**
+- 【坑 1】`linkReady=true` 可能被已销毁机器的残留条目撑出来，先清残留再看状态。
+- 【坑 2】临时目录里的历史测试沙箱是整仓副本，可能含真实 `.env`；v1.5.0 起纳入 `tmp_backups` 清理范围。
+- 【坑 3】删 `.env` 后本进程仍持内存配置，但重启 MCP 即无任何配置——这是清理的最后一步。
+
 ---
 
 ## 四、连接器能力清单（基于本次经验）
@@ -150,6 +162,7 @@
 - ✅ 幂等建库 `db_provision` + 只读环境探测 `server_scan`（v1.4.1 新增，见 P10）：密码不符停等、绝不静默改密。
 - ✅ 本机目录整体上传 `upload_dir`（v1.4.1 新增，见 P10）：SFTP 二进制安全，默认排除 `.env` 等敏感文件；补齐「本机开发→上传→部署上线」闭环。
 - ✅ `deploy_project` git-pull 幂等判据（v1.4.1 增强）：已最新跳过、远端分支不可读报错而非误 reset。
+- ✅ 凭据治理三件套（v1.5.0 新增，见 P11）：`credential_audit` 只读盘点暴露面、`server_revoke_key` 幂等摘除服务器公钥、`local_credentials_purge` 白名单清理本机（写操作默认 dryRun，清理需二次确认）。
 
 ### 待补 / 建议
 1. **CDN 修改源站 / 缓存规则的 API 工具** —— 解决 P5 必须人工的问题（需确认基础版是否开放对应 API；企业版通常有 `UpdateDomainConfig` 等）。
@@ -160,6 +173,11 @@
 ---
 
 ## 五、版本记录
+
+### v1.5.0（2026-12-03）
+- 新增 3 个凭据治理工具（29→32）：`credential_audit`（只读审计）、`server_revoke_key`（幂等摘公钥）、`local_credentials_purge`（白名单清理，dryRun + 二次确认）。
+- 修复临时目录历史测试沙箱漏扫（实测一个 176 MB 沙箱含 27 个带真实密钥的文件）；`tmp_backups` 现覆盖 `cloudops-*` 目录与测试脚本。
+- 本手册同步新增 P11；三个工具均实跑（审计、测试公钥真实摘除并幂等复跑、临时残留真实清理后复查为 0），详见 [CHANGELOG.md](CHANGELOG.md) `[1.5.0]`。
 
 ### v1.4.1（2026-12-03）
 - 新增 3 个 MCP 工具（26→29）：`server_scan`（只读环境探测）、`db_provision`（幂等建库建用户）、`upload_dir`（本机目录 SFTP 整体上传）；`deploy_project` git-pull 增加 `idempotent` 幂等判据。

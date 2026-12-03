@@ -11,6 +11,7 @@
 | [20261201-feat-ram-guided](./20261201-feat-ram-guided/) | **阿里云 RAM 子用户引导全链路** | T-08 | ✅ 完成 | 首次用真实账号跑通：新版 RAM 创建流程、三个可视人工介入点、修掉向导监听 `0.0.0.0` 的漏洞 |
 | [20261202-feat-wizard-lifecycle](./20261202-feat-wizard-lifecycle/) | **配置向导生命周期与安全加固** | T-09 | ✅ 完成 | v1.4.0 主体：四状态、超时可复活、防误删、凭据不下发页面、清除本机数据、介入点自动判定、链路自检 |
 | [20261203-feat-idempotent-deploy](./20261203-feat-idempotent-deploy/) | **幂等判据下沉与本机上线闭环** | T-10 | ✅ 完成 | v1.4.1：判据下沉 MCP 工具（server_scan/db_provision/upload_dir）、deploy 幂等、本机→服务器上传闭环、独立脚本、计数 bug |
+| [20261203-feat-credential-governance](./20261203-feat-credential-governance/) | **云凭据治理：审计/摘除/清理** | T-11 | ✅ 完成 | v1.5.0：credential_audit / server_revoke_key / local_credentials_purge，换机离职前的凭据收回，实测清出 176 MB 含密钥沙箱 |
 
 ## 目录内文件编号约定
 
