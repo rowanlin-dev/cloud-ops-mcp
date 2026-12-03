@@ -1,5 +1,22 @@
 # 更新记录
 
+## [未发布]
+
+真实服务器联调（SSH → MySQL → 数据库工具）时暴露的 4 个缺陷。前 3 个都会让「明明通了却报失败 / 明明有数据却看不见」。
+
+### 修复
+
+- **链路自检把「通的」判成「超时」**：`probeSshServers()` 在 `ready` 之后执行 `echo`，但没有消费输出流。ssh2 的通道流在无读取方时保持 paused，`end`/`close` 永不触发 —— 表现就是「握手成功但 `exec` 一直不回调」，被外层 9s 定时器误判成「连接超时」。实测同一台机器系统 `ssh` 590ms 通、MCP `server_exec` 590ms 通，只有页面自检报失败。现改为消费 `data`/`stderr` 并用标记串校验命令**真的执行过**，同时把失败原因细分为「超时 / exec 失败 / stream 错误 / 已登录但无预期输出」。
+- **`db_query` 的表头永远是 `COL`**：`buildMySqlArgs()` 用 `-s`（silent）想只去掉表头，但 `-s` 会连列名一起吞掉，即使去掉 `-N` 也拿不到列名。改为 `-B`（batch）按需配 `-N`，`db_query` 走 `-B` 不带 `-N`，结果表头显示真实列名；其他工具仍用 `-N` 保持纯数据行，解析逻辑不变。
+- **写操作全部报语法错误（ERROR 1064）**：`maxRows` 的 `LIMIT` 被无条件追加到任何 SQL 上，`CREATE TABLE` / `INSERT` / `UPDATE` / `DELETE` 全变成非法语句，容易误判成「没有写权限」。现改为只对 `SELECT`/`WITH`/`SHOW`/`DESCRIBE`/`EXPLAIN` 追加。
+- **`db_list_tables` 列错位**：无 `dbName` 时用的是 `SHOW TABLE STATUS`，其结果集是 `Name/Engine/Version/Row_format/Rows/...`，取 `r[1]`、`r[2]` 就把「引擎」「版本」显示成了「行数」「大小」。统一改走 `information_schema.TABLES` 取固定三列，默认库由 `DATABASES` 配置补上。
+
+### 验证
+
+- 链路自检：测试机 `OK`（`config-status.linkReady` 由 `false` 变 `true`）；无凭据的两台仍准确报「缺少认证凭据」。
+- 数据库：MySQL 8.0.46（仅监听 `127.0.0.1:3306`）；`db_query` 建表 / 插入 / 读回 / 空结果、`db_list_databases`、`db_list_tables` 六项全通过，表头为真实列名。
+- MCP stdio 回归：`initialize` → v1.4.0、`tools/list` → 26 工具。
+
 ## [1.4.0] - 2026-12-02
 
 配置向导在真实账号联调后补完「生命周期」：状态可见、超时可复活、数据不会被误删、离开设备能清干净，并做了跨设备可移植性回归。

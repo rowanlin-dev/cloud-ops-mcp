@@ -16,7 +16,8 @@ import type { ToolResult } from "../types.js";
  * 构建 MySQL 命令行连接参数
  */
 function buildMySqlArgs(
-  dbConfig: NonNullable<ReturnType<typeof getDatabase>>
+  dbConfig: NonNullable<ReturnType<typeof getDatabase>>,
+  options?: { headers?: boolean }
 ): string {
   const parts: string[] = [];
   parts.push(`-h ${dbConfig.host}`);
@@ -28,8 +29,14 @@ function buildMySqlArgs(
   if (dbConfig.database) {
     parts.push(`-D ${dbConfig.database}`);
   }
-  parts.push(`-N`); // 跳过列名
-  parts.push(`-s`); // 静默模式
+  // db_query 需要表头才能给出真实列名；其他工具（列库/列表）解析的是纯数据行，
+  // 带表头会把 "Database"/"Tables" 当成一条记录，所以只在需要时跳过 -N。
+  if (!(options && options.headers)) {
+    parts.push(`-N`); // 跳过列名
+  }
+  // 用 -B（batch）而不是 -s（silent）：-s 会连列名一起吞掉，
+  // 导致 db_query 只能拿到数据行、表头永远只能是占位的 COL。
+  parts.push(`-B`); // 制表符分隔、非交互
   parts.push(`-e`);
   return parts.join(" ");
 }
@@ -41,7 +48,7 @@ function buildMySqlArgs(
 async function executeMySql(
   dbName: string,
   query: string,
-  options?: { maxRows?: number; jsonOutput?: boolean }
+  options?: { maxRows?: number; jsonOutput?: boolean; headers?: boolean }
 ): Promise<string> {
   const dbConfig = getDatabase(dbName);
   if (!dbConfig) {
@@ -50,11 +57,14 @@ async function executeMySql(
     );
   }
 
-  const { maxRows = 100, jsonOutput = true } = options || {};
-  const mysqlArgs = buildMySqlArgs(dbConfig);
+  const { maxRows = 100, jsonOutput = true, headers = false } = options || {};
+  const mysqlArgs = buildMySqlArgs(dbConfig, { headers });
 
   let fullQuery = query;
-  if (maxRows > 0 && !/[;]\s*$/.test(query)) {
+  // 只对查询语句追加 LIMIT。给 CREATE / INSERT / UPDATE / DELETE 追加会直接
+  // 变成语法错误（ERROR 1064），表现为「写操作全部失败」，很容易被误判成权限问题。
+  const isReadQuery = /^\s*(SELECT|WITH|SHOW|DESCRIBE|DESC|EXPLAIN)\b/i.test(query);
+  if (maxRows > 0 && isReadQuery && !/;\s*$/.test(query)) {
     fullQuery += ` LIMIT ${maxRows}`;
   }
 
@@ -123,13 +133,15 @@ export function registerDatabaseTools(server: McpServer): number {
           }
         }
 
-        const rawOutput = await executeMySql(database, query, { maxRows });
+        const rawOutput = await executeMySql(database, query, { maxRows, headers: true });
 
-        // 尝试格式化输出
-        const rows = rawOutput
+        // 尝试格式化输出：第一行是列名（headers:true 时不再带 -N）
+        const allRows = rawOutput
           .split("\n")
           .filter((l) => l.trim())
           .map((l) => l.split("\t"));
+        const colNames = allRows.length > 0 ? allRows[0] : [];
+        const rows = allRows.slice(1);
 
         if (rows.length === 0) {
           return {
@@ -144,8 +156,12 @@ export function registerDatabaseTools(server: McpServer): number {
 
         // 构建 Markdown 表格
         const tableRows = rows.map((row) => `| ${row.join(" | ")} |`);
-        const headerCount = rows[0]?.length || 1;
-        const header = `| ${Array(headerCount).fill("COL").join(" | ")} |\n|${Array(headerCount).fill("---").join("|")}|`;
+        // 列名取不到时仍退回 COL，避免输出畸形
+        const headerCount = rows[0]?.length || colNames.length || 1;
+        const headerNames = colNames.length === headerCount && colNames.some((c) => c.trim())
+          ? colNames.map((c) => c.trim().replace(/\|/g, "\\|"))
+          : Array(headerCount).fill("COL");
+        const header = `| ${headerNames.join(" | ")} |\n|${Array(headerCount).fill("---").join("|")}|`;
         const table = [header, ...tableRows].join("\n");
 
         const text = [
@@ -218,10 +234,16 @@ export function registerDatabaseTools(server: McpServer): number {
     },
     async ({ database, dbName }): Promise<ToolResult> => {
       try {
-        const targetDb = dbName;
-        const query = targetDb
-          ? `SELECT TABLE_NAME, TABLE_ROWS, ROUND(DATA_LENGTH/1024/1024,2) AS SIZE_MB FROM information_schema.TABLES WHERE TABLE_SCHEMA='${targetDb}' ORDER BY TABLE_ROWS DESC`
-          : `SHOW TABLE STATUS`;
+        // 统一走 information_schema 取固定的三列。
+        // 不能对无 dbName 的情况用 SHOW TABLE STATUS：那个结果集是
+        // Name/Engine/Version/Row_format/Rows/...，取 r[1]、r[2] 会把
+        // 「引擎」「版本号」当成「行数」「大小」显示出来。
+        const cfg = getDatabase(database);
+        const targetDb = dbName || cfg?.database || "";
+        const schemaCond = targetDb ? `TABLE_SCHEMA='${targetDb}'` : "TABLE_SCHEMA=DATABASE()";
+        const query =
+          `SELECT TABLE_NAME, TABLE_ROWS, ROUND(DATA_LENGTH/1024/1024,2) AS SIZE_MB ` +
+          `FROM information_schema.TABLES WHERE ${schemaCond} ORDER BY TABLE_ROWS DESC`;
 
         const output = await executeMySql(database, query, { maxRows: 0 });
 

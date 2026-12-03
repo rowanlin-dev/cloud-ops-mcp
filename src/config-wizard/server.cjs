@@ -2478,24 +2478,42 @@ async function probeSshServers() {
     }
 
     try {
+      let lastErr = '';
       const ok = await new Promise((resolve) => {
         let settled = false;
         const done = (v) => { if (!settled) { settled = true; resolve(v); } };
         const client = new ssh2.Client();
-        const timer = setTimeout(() => { try { client.end(); } catch {} done(false); }, 9000);
+        let stdout = '';
+        const timer = setTimeout(() => { lastErr = lastErr || '连接超时（9s 内无响应）'; try { client.end(); } catch { /* 已断开 */ } done(false); }, 9000);
         client.on('ready', () => {
           client.exec('echo __CLOUDOPS_PROBE_OK__', (err, stream) => {
-            if (err) { clearTimeout(timer); client.end(); return done(false); }
-            stream.on('close', () => { clearTimeout(timer); client.end(); done(true); });
-            stream.on('error', () => { clearTimeout(timer); client.end(); done(false); });
+            if (err) { clearTimeout(timer); lastErr = 'exec 失败: ' + err.message; client.end(); return done(false); }
+            // 必须消费输出流：ssh2 的通道流在没有任何读取时保持 paused，
+            // 'end' / 'close' 永不触发 —— 表现就是「已 ready 但 exec 一直不回调」，
+            // 早前正是被误判成「连接超时」。同时用标记串校验命令真的执行了，
+            // 而不是只证明「端口通」。
+            stream.on('data', (d) => { stdout += d.toString(); });
+            stream.on('stderr', () => { /* 丢弃，探测不关心 stderr */ });
+            stream.on('close', () => {
+              clearTimeout(timer);
+              client.end();
+              if (!stdout.includes('__CLOUDOPS_PROBE_OK__')) {
+                lastErr = '已登录但命令未返回预期输出（可能受限 shell）';
+                return done(false);
+              }
+              done(true);
+            });
+            stream.on('error', (e2) => { clearTimeout(timer); lastErr = 'stream 错误: ' + e2.message; client.end(); done(false); });
           });
         });
-        client.on('error', () => { clearTimeout(timer); done(false); });
+        client.on('error', (e2) => { clearTimeout(timer); lastErr = (e2 && e2.message) || String(e2); done(false); });
         client.on('close', () => { clearTimeout(timer); done(false); });
-        try { client.connect(cfgConn); } catch { clearTimeout(timer); done(false); }
+        try { client.connect(cfgConn); } catch (e3) { clearTimeout(timer); lastErr = 'connect 抛错: ' + e3.message; done(false); }
       });
       item.ok = ok;
-      item.reason = ok ? 'SSH 可登录（echo 探测通过）' : '连接或认证失败（超时/拒绝/密码错误）';
+      // 失败时必须给出可区分的原因（超时 / 拒绝 / 认证），不要只说「失败」——
+      // 「连接超时」和「密码错误」的处理动作完全不同。
+      item.reason = ok ? 'SSH 可登录（echo 探测通过）' : ('连接或认证失败：' + (lastErr || '原因未知'));
     } catch (e) {
       item.reason = '探测异常：' + (e && e.message ? e.message.slice(0, 120) : '未知错误');
     }
