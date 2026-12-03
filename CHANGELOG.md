@@ -11,6 +11,7 @@
 - **写操作全部报语法错误（ERROR 1064）**：`maxRows` 的 `LIMIT` 被无条件追加到任何 SQL 上，`CREATE TABLE` / `INSERT` / `UPDATE` / `DELETE` 全变成非法语句，容易误判成「没有写权限」。现改为只对 `SELECT`/`WITH`/`SHOW`/`DESCRIBE`/`EXPLAIN` 追加。
 - **`db_list_tables` 列错位**：无 `dbName` 时用的是 `SHOW TABLE STATUS`，其结果集是 `Name/Engine/Version/Row_format/Rows/...`，取 `r[1]`、`r[2]` 就把「引擎」「版本」显示成了「行数」「大小」。统一改走 `information_schema.TABLES` 取固定三列，默认库由 `DATABASES` 配置补上。
 - **`file_list` 永远说「目录为空」**：`sshListFiles()` 解析 `ls -la --time-style=long-iso` 时要求字段数 `>= 9`，但该格式每行固定 8 个字段（权限/链接数/属主/属组/大小/日期/时间/名称），结果**所有不含空格的文件名都被丢弃**，只有名字带空格的才侥幸留下。改为 `>= 8`，并过滤掉 `ls -la` 固定输出的 `.` 与 `..`。
+- **`server_info` 磁盘表重复列同一块盘**：采集命令固定查 `/` 和 `/data`，当 `/data` 只是根分区上的普通目录时，`df` 会返回两行、挂载点都是 `/`。渲染前按「文件系统 + 挂载点」去重。
 
 ### 验证
 

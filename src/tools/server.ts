@@ -164,7 +164,17 @@ export function registerServerTools(server: McpServer): number {
         ].join("\n");
 
         let diskTable = "| 文件系统 | 总大小 | 已用 | 可用 | 挂载点 | 使用率 |\n|---------|--------|------|------|--------|--------|\n";
-        const disks = Array.isArray(info.disks) ? info.disks : [];
+        const rawDisks = Array.isArray(info.disks) ? info.disks : [];
+        // 采集命令固定查 `/` 和 `/data`。当 /data 只是根分区上的一个目录时，
+        // df 会返回两行、挂载点都是 `/`，直接渲染会出现两条一模一样的记录。
+        // 按「文件系统 + 挂载点」去重，保留首次出现。
+        const seen = new Set<string>();
+        const disks = rawDisks.filter((d) => {
+          const key = `${d.fs || ""}|${d.mount || ""}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
         for (const disk of disks) {
           diskTable += `| ${disk.fs || "-"} | ${disk.size || "-"} | ${disk.used || "-"} | ${disk.avail || "-"} | ${disk.mount || "-"} | ${disk.pct || "-"} |\n`;
         }
