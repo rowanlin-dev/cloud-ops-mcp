@@ -127,6 +127,15 @@
 - 【坑 2】`--backup` 生成的是**明文密钥副本**，请妥善保管；下次 `npm run clean -- --confirm` 会连同备份目录一起删除（v1.4.0 修掉了「备份目录不在白名单、清除后仍留一份密钥」的问题）。
 - 【坑 3】清除后 `npm run config` 需要重新扫码登录；`.env` 被 `.gitignore` 排除，不会进 git，也不会同步到其它设备。
 
+### P10 幂等建库 / 环境探测 / 本机上传部署（v1.4.1 新增）
+- 【目标】把「探测服务器环境 → 幂等建库建用户 → 本机代码上传 → 构建重启」做成高准确度 MCP 工具：正常路径全自动，遇高危或不确定（如账号已存在但密码不符）就停下交给人，不静默冒险。
+- 【环境探测】`server_scan(server="...", listDatabases=true)`——纯只读，列出 OS/Node/Docker/compose 版本与现有库，部署建库前先判断缺什么。
+- 【幂等建库】`db_provision(server, databaseConfig, dbName, dbUser, host)`——库/账号已存在且密码匹配→跳过；账号已存在但密码不符→`isError` 停下并提示显式 `rotatePassword:true` 才改，**绝不静默改密**。密码取自 `.env` 指定 database 配置的 `password` 字段或 server 进程环境变量 `CLOUDOPS_DB_PASSWORD`，**不进工具参数**；库名/用户名仅允许字母数字下划线。
+- 【本机上传】`upload_dir(server, localDir=本机绝对路径, remoteDir=服务器绝对路径, exclude=[])`——走 SFTP 递归上传，二进制安全；默认排除 `.env`/`node_modules`/`.git`/`dist`/`.DS_Store`，自定义 `exclude` 只追加不覆盖（敏感文件永不上传）；拒绝相对路径与 `..` 逃逸。
+- 【部署】`deploy_project(..., method="git-pull")` 新增 `idempotent`（默认 true）：本地 HEAD 与远端分支相同则整段跳过 fetch/reset/build/restart；远端分支读不到时报错而非误 reset。设 `idempotent:false` 可强制走旧流程。
+- 【闭环】`本机写代码 → upload_dir 整体上传 → deploy_project 构建重启 → server_scan/deploy_status 自检`。上传后若项目需要 `.env`，须在服务器上单独配置，不从本机带过去。
+- 【独立脚本】同样的判据也固化为不依赖 Harness 的脚本：`npm run provision` / `npm run deploy`，默认 `--plan` 只探测不写、`--json` 出结构化结果，退出码 0 达成 / 2 待决策 / 3 失败。可与 MCP 工具二选一使用。
+
 ---
 
 ## 四、连接器能力清单（基于本次经验）
@@ -138,6 +147,9 @@
 - ✅ 腾讯云 CDN 刷新任务进度查询：`cdn_task_status`（v1.0.0 新增，`done`/`process`/`fail`）。
 - ✅ DNSPod 解析增删查。
 - ✅ 自定义脚本部署：`deploy_project(method="script", scriptCommand=...)`（v1.0.0 新增）。
+- ✅ 幂等建库 `db_provision` + 只读环境探测 `server_scan`（v1.4.1 新增，见 P10）：密码不符停等、绝不静默改密。
+- ✅ 本机目录整体上传 `upload_dir`（v1.4.1 新增，见 P10）：SFTP 二进制安全，默认排除 `.env` 等敏感文件；补齐「本机开发→上传→部署上线」闭环。
+- ✅ `deploy_project` git-pull 幂等判据（v1.4.1 增强）：已最新跳过、远端分支不可读报错而非误 reset。
 
 ### 待补 / 建议
 1. **CDN 修改源站 / 缓存规则的 API 工具** —— 解决 P5 必须人工的问题（需确认基础版是否开放对应 API；企业版通常有 `UpdateDomainConfig` 等）。
@@ -148,6 +160,11 @@
 ---
 
 ## 五、版本记录
+
+### v1.4.1（2026-12-03）
+- 新增 3 个 MCP 工具（26→29）：`server_scan`（只读环境探测）、`db_provision`（幂等建库建用户）、`upload_dir`（本机目录 SFTP 整体上传）；`deploy_project` git-pull 增加 `idempotent` 幂等判据。
+- 新增独立通用脚本 `scripts/provision.ts` / `scripts/deploy.ts`（`npm run provision` / `npm run deploy`，`--plan`/`--apply`/`--json`）；修复配置向导数据库计数徽章 bug、`sftpMkdirP` 报错码不可靠、`upload_dir` 排除项覆盖默认值的敏感文件风险。
+- 本手册同步新增 P10；三个新工具均已在测试机实测（db_provision 四分支、deploy 幂等闭环、server_scan 只读、upload_dir 上传与安全排除），详见 [CHANGELOG.md](CHANGELOG.md) `[未发布]`。
 
 ### v1.4.0（2026-12-02）
 - 配置向导补「四种配置状态」状态卡、超时可复活（默认 30 分钟）、`save-config` 防误删护栏；新增 `npm run clean`（P9）与 `npm run test:driver` 独立 profile。
