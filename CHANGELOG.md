@@ -2,6 +2,16 @@
 
 ## [未发布]
 
+### 新增
+
+- **独立通用脚本 `scripts/provision.ts` 与 `scripts/deploy.ts`**（`npm run provision` / `npm run deploy`）：把「环境探测 → 幂等建库建用户」与「比对 HEAD → 拉取 → 构建 → 重启」固化成不依赖 Harness 也能跑的脚本。默认 `--plan` 只出计划不写，`--json` 给编排层读；每个动作有「已存在」判据，符合预期即跳过；「存在但状态不符」标 `needsDecision` 且退出码 2，须显式加 `--rotate-password` 之类开关才动；密码只从环境变量读。已在测试机实跑幂等矩阵（8 场景，见部署运维 SOP §2.4），并修复两个过程中暴露的真实缺陷：建库 SQL 库名反引号被远端 shell 当命令替换、git HEAD 探测正则漏匹配裸 hash。`.gitignore` 白名单放行这两个通用脚本（仍忽略其余私有脚本）。
+- **3 个新 MCP 工具，把已验证的幂等判据下沉进 MCP 本身**（v1.4.1，工具总数 26 → 29）：
+  - `server_scan`：只读探测服务器环境（OS/内存/磁盘/node/docker/mysql/现有库），部署建库前先看缺什么，纯只读。
+  - `db_provision`：幂等建库建用户；库/账号已存在且密码匹配则跳过，用户已存在但密码不匹配则 `isError` 停下并提示显式 `rotatePassword:true`，绝不静默改密码。密码只从 `.env` 配置或 server 进程 `CLOUDOPS_DB_PASSWORD` 读，不进工具参数。
+  - `upload_dir`：把本机目录整体上传服务器（SFTP、二进制安全），闭环「本机开发/编译完 → 上传 → `deploy_project` 上线」。默认排除 `.env`/`node_modules`/`.git`/`dist`，`exclude` 只能追加不能覆盖（敏感文件永不上传），拒绝相对路径与 `..` 逃逸。
+  - `deploy_project` 增强：新增 `idempotent`（默认 true），git-pull 时本地 HEAD 已等于 `origin/<branch>` 即跳过拉取/构建/重启；远端分支不可读时明确报错，避免误 reset。
+- **配置向导数据库计数修复（D25）**：`addDbRowToList()` 渲染数据库行后未更新 `db-count` 徽章，导致「明明有 1 条数据库却显示『数据库（可选） 0』」。改为在加行处统一调 `updateDbFromDOM()`，覆盖首屏回填/局部刷新/手动添加三条路径；浏览器实测已显示正确计数。
+
 真实服务器联调（SSH → MySQL → 数据库工具）时暴露的 4 个缺陷。前 3 个都会让「明明通了却报失败 / 明明有数据却看不见」。
 
 ### 修复

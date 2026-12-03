@@ -3,9 +3,9 @@
  * 提供远程命令执行、文件传输等能力
  */
 
-import { Client, ConnectConfig } from "ssh2";
-import { resolve } from "path";
-import { readFileSync } from "fs";
+import { Client, ConnectConfig, SFTPWrapper } from "ssh2";
+import { resolve, join, relative, isAbsolute, posix } from "path";
+import { readFileSync, promises as fsPromises } from "fs";
 import { homedir } from "os";
 import { logger } from "../utils/logger.js";
 import { getSshServers } from "../config.js";
@@ -330,6 +330,117 @@ async function resolveServer(serverName: string): Promise<SshServerConfig> {
  */
 export function listServerNames(): string[] {
   return getSshServers().map((s: SshServerConfig) => s.name);
+}
+
+/**
+ * 在指定 sftp 连接上递归创建远端目录（等价 mkdir -p）。
+ * 逐段创建并忽略 EEXIST，兼容路径已存在的情况。
+ */
+function sftpMkdirP(sftp: SFTPWrapper, remoteDir: string): Promise<void> {
+  return new Promise((resolvePromise, reject) => {
+    const segments = remoteDir.split("/").filter(Boolean);
+    let cur = "";
+    const step = () => {
+      if (segments.length === 0) return resolvePromise();
+      cur += "/" + segments.shift();
+      // 先用 stat 判断是否存在：ssh2 对已存在目录 mkdir 的 error.code 不总是 EEXIST
+      // （可能是 "Failure"），直接依赖 code 会误判失败。存在就跳过，不存在才建。
+      sftp.stat(cur, (statErr, stats) => {
+        if (!statErr && stats && stats.isDirectory()) return step();
+        sftp.mkdir(cur, (mkdirErr) => {
+          // mkdir 后再 stat 复核：即使 mkdir 报通用错误，只要目录已存在就当作成功
+          sftp.stat(cur, (reErr, reStats) => {
+            if (!reErr && reStats && reStats.isDirectory()) return step();
+            if (mkdirErr) return reject(mkdirErr);
+            if (reErr) return reject(reErr);
+            step();
+          });
+        });
+      });
+    };
+    step();
+  });
+}
+
+export interface UploadResult {
+  files: number;
+  bytes: number;
+  skipped: string[];
+  dest: string;
+}
+
+/**
+ * 把本机目录整体上传到远程服务器（走 SFTP，二进制安全）。
+ *
+ * 安全约束：
+ *   - localDir 必须是存在的目录；remoteDir 必须是绝对路径（防止写到意外位置）。
+ *   - 每个文件的相对路径都做 `..` 逃逸校验。
+ *   - 默认跳过 node_modules/.git/.env 等（可用 exclude 覆盖）；.env 属于敏感配置，
+ *     绝不随代码一起上传。
+ *
+ * 用途：开发者本机写完/编译完代码后，把整个项目目录传到服务器，再配合 deploy_project 完成上线。
+ */
+export async function sshUploadDir(
+  serverName: string,
+  localDir: string,
+  remoteDir: string,
+  options?: { exclude?: string[]; maxFiles?: number }
+): Promise<UploadResult> {
+  if (!isAbsolute(remoteDir)) {
+    throw new Error("remoteDir 必须是绝对路径（以 / 开头）");
+  }
+  const stat = await fsPromises.stat(localDir);
+  if (!stat.isDirectory()) throw new Error(`localDir 不是目录: ${localDir}`);
+
+  const config = await resolveServer(serverName);
+  const client = await getConnection(config);
+  const sftp: SFTPWrapper = await new Promise((resolveSFTP, rejectSFTP) => {
+    client.sftp((err, sftpObj) => (err ? rejectSFTP(err) : resolveSFTP(sftpObj)));
+  });
+
+  // 默认排除 AlwaysOn：.env 等敏感配置绝不随代码上传。用户 exclude 只能「追加」，不能覆盖默认集。
+  const DEFAULT_EXCLUDE = ["node_modules", ".git", ".env", ".env.local", ".env.*", "dist", ".DS_Store"];
+  const exclude = [...DEFAULT_EXCLUDE, ...(options?.exclude ?? [])];
+  const maxFiles = options?.maxFiles ?? 2000;
+  const result: UploadResult = { files: 0, bytes: 0, skipped: [], dest: remoteDir };
+
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await fsPromises.readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (result.files >= maxFiles) {
+        result.skipped.push(`(达到 maxFiles=${maxFiles}，其余未上传)`);
+        return;
+      }
+      if (exclude.includes(entry.name)) {
+        result.skipped.push(entry.name);
+        continue;
+      }
+      const localPath = join(dir, entry.name);
+      const rel = relative(localDir, localPath).split(/[\\/]/).join("/");
+      if (rel.split("/").includes("..")) throw new Error(`路径逃逸校验失败: ${rel}`);
+      const remotePath = posix.join(remoteDir, rel);
+      if (entry.isDirectory()) {
+        await sftpMkdirP(sftp, remotePath);
+        await walk(localPath);
+      } else if (entry.isFile()) {
+        await sftpMkdirP(sftp, remoteDir); // 确保根存在
+        const buf = await fsPromises.readFile(localPath);
+        await new Promise<void>((resolvePut, rejectPut) => {
+          sftp.fastPut(localPath, remotePath, (err) => (err ? rejectPut(err) : resolvePut()));
+        });
+        result.files += 1;
+        result.bytes += buf.length;
+      }
+    }
+  };
+
+  try {
+    await sftpMkdirP(sftp, remoteDir);
+    await walk(localDir);
+  } finally {
+    sftp.end();
+  }
+  return result;
 }
 
 /**

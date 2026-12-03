@@ -33,8 +33,10 @@ docs/personal-docs/
 # 复盘类：写给评估者看的成果叙事，不进对外仓库
 docs/retro/
 
-# 私有一次性脚本（含个人域名，不入库）
-scripts/
+# 私有一次性脚本（含个人域名，不入库）；通用能力脚本白名单放行
+scripts/*
+!scripts/provision.ts
+!scripts/deploy.ts
 
 # IDE / 编辑器
 .vscode/

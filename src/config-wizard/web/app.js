@@ -1365,7 +1365,7 @@ function updateServerFromDOM() {
 function addDbRow() {
   const listEl = document.getElementById('db-list');
   addDbRowToList({ name: '', host: '127.0.0.1', port: 3306, user: 'root', password: '', database: '', sshServer: '' }, listEl.children.length);
-  document.getElementById('db-empty-hint').style.display = 'none';
+  // 计数与空态交给 updateDbFromDOM 统一维护（addDbRowToList 末尾已调用）
 }
 
 function addDbRowToList(db, index) {
@@ -1388,6 +1388,9 @@ function addDbRowToList(db, index) {
     <button class="btn-sm btn-remove" onclick="removeDbRow(this)">删除</button>
   `;
   listEl.appendChild(div);
+  // D25：统一在这里刷新计数徽章与空态，覆盖「首屏回填」「revision 局部刷新」「手动添加」三条路径。
+  // 之前只 add 行不刷新，导致明明有数据库却显示「数据库（可选） 0」。
+  updateDbFromDOM();
 }
 
 function collectServerNames() {

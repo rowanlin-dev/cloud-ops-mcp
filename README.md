@@ -12,7 +12,7 @@
 [![GitHub stars](https://img.shields.io/github/stars/rowanlin-dev/cloud-ops-mcp?style=social)](https://github.com/rowanlin-dev/cloud-ops-mcp/stargazers)
 [![Last commit](https://img.shields.io/github/last-commit/rowanlin-dev/cloud-ops-mcp)](https://github.com/rowanlin-dev/cloud-ops-mcp/commits/main)
 
-> **一个 MCP Server，同时管理阿里云 + 腾讯云**：SSH 远程执行、项目部署、MySQL 查询、远程文件、ECS/SWAS/CVM/Lighthouse 实例、DNSPod 解析、CDN 刷新 —— **26 个工具**，注册一次，Claude Code / Cursor / Cline / WorkBuddy 等任意 MCP 客户端通用。
+> **一个 MCP Server，同时管理阿里云 + 腾讯云**：SSH 远程执行、项目部署、MySQL 查询、远程文件、ECS/SWAS/CVM/Lighthouse 实例、DNSPod 解析、CDN 刷新 —— **29 个工具**，注册一次，Claude Code / Cursor / Cline / WorkBuddy 等任意 MCP 客户端通用。
 >
 > **One MCP server for both Alibaba Cloud and Tencent Cloud.** 26 tools covering SSH execution, project deployment, MySQL queries, remote files, instance inventory (ECS / SWAS / CVM / Lighthouse), DNSPod and CDN — register once, works with any MCP-compatible client.
 
@@ -68,7 +68,7 @@ AI 已经会写代码、会查文档，但一到「把东西真正跑到服务�
 |------|:--------:|:--------:|:------------:|:----------------:|
 | AI 能直接执行并回读结果 | ❌ 需人工搬运 | ❌ | ✅ | ✅ |
 | 跨云（阿里云 + 腾讯云）统一 | ⚠️ 心智切换 | ❌ 两套控制台 | ❌ 各管自家 | ✅ 一个连接器 |
-| SSH / 部署 / MySQL / 远程文件 | ✅ 手写命令 | ⚠️ 部分 | ❌ 多为只读运维 API | ✅ 26 个工具覆盖 |
+| SSH / 部署 / MySQL / 远程文件 | ✅ 手写命令 | ⚠️ 部分 | ❌ 多为只读运维 API | ✅ 29 个工具覆盖 |
 | DNS 解析 + CDN 刷新 | ❌ 得进控制台 | ✅ 手动 | ⚠️ 覆盖不一 | ✅ 工具化，不开控制台 |
 | 轻量应用服务器（SWAS / Lighthouse） | ✅ | ✅ | ⚠️ 覆盖不一 | ✅ 与 ECS / CVM 一并支持 |
 | 危险命令拦截 + 审计日志 | ❌ | — | 视实现 | ✅ 内置 |
@@ -78,7 +78,7 @@ AI 已经会写代码、会查文档，但一到「把东西真正跑到服务�
 
 ### <a id="demo"></a>一次真实会话长什么样
 
-不列功能清单，直接看 AI 拿到这 26 个工具后**实际会做什么**：
+不列功能清单，直接看 AI 拿到这 29 个工具后**实际会做什么**：
 
 ```text
 你：把 dev 分支最新代码部署到广州那台轻量服务器，然后刷新 CDN
@@ -144,7 +144,7 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 
 ## 版本
 
-- 当前版本：**v1.4.0**（详见 [CHANGELOG.md](CHANGELOG.md)）。
+- 当前版本：**v1.4.1**（详见 [CHANGELOG.md](CHANGELOG.md)）。
 - 维护状态：个人维护（single maintainer），以真实生产运维场景驱动迭代；issue / PR 欢迎，安全披露流程见 [SECURITY.md](./.github/SECURITY.md)。
 
 ## 文档导航
@@ -170,18 +170,18 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 
 ## <a id="quick-install"></a>一键安装（复制粘贴给 AI）⭐ 推荐
 
-> 仓库已公开，任何支持第三方 MCP 的 AI 工具都能直接克隆使用。**把下面这段话原样复制给你的 AI 助手**，它会自己完成：克隆 → 读文档 → 安装依赖 → 配置 → 注册连接器 → 验证 26 个工具。适配 WorkBuddy、Hermes Agent、Claude Code、Codex CLI 等主流 Agent。**比手动安装更快，优先使用。**
+> 仓库已公开，任何支持第三方 MCP 的 AI 工具都能直接克隆使用。**把下面这段话原样复制给你的 AI 助手**，它会自己完成：克隆 → 读文档 → 安装依赖 → 配置 → 注册连接器 → 验证 29 个工具。适配 WorkBuddy、Hermes Agent、Claude Code、Codex CLI 等主流 Agent。**比手动安装更快，优先使用。**
 
 ```text
 请帮我安装并学会使用 CloudOps MCP Server（统一云运维 MCP 连接器，GitHub: https://github.com/rowanlin-dev/cloud-ops-mcp）。
 
 步骤：
 1. 克隆仓库：git clone https://github.com/rowanlin-dev/cloud-ops-mcp.git && cd cloud-ops-mcp
-2. 通读仓库内 README.md 与 OPERATIONS.md，掌握 26 个工具（server_exec / deploy_project / db_query / file_list / cloud_list_instances / dns_list_domains / cdn_refresh / cdn_task_status 等）的能力与用法
+2. 通读仓库内 README.md 与 OPERATIONS.md，掌握 29 个工具（server_exec / deploy_project / db_query / file_list / cloud_list_instances / dns_list_domains / cdn_refresh / cdn_task_status 等）的能力与用法
 3. 安装依赖：npm install
 4. 初始化配置：cp .env.example .env，然后引导我填写最小配置（至少一台 SSH 服务器：host / username / privateKey 或 password；云 AK、数据库等用到再填）
 5. 按下方「各客户端注册方式」把我注册为 MCP 连接器
-6. 验证：重启后应能列出 26 个工具，用 server_info 或 server_exec 测试连通
+6. 验证：重启后应能列出 29 个工具，用 server_info 或 server_exec 测试连通
 
 注意：.env 含云密钥、SSH 私钥路径等敏感信息，绝不可提交到 git（.gitignore 已排除）。
 ```
@@ -242,7 +242,7 @@ mcp_servers:
 
 **Cherry Studio**（图形界面）：设置 → MCP 服务器 → 添加 → 类型选 `STDIO`，命令填 `npx`，参数填 `tsx <路径>/cloud-ops-mcp/src/index.ts`。
 
-> 注册后重启对应 AI 客户端（或执行其 MCP 重载命令，如 Hermes 的 `/reload-mcp`、Claude Code 的 `/mcp`），即可看到 `server_exec`、`deploy_project`、`db_query`、`cdn_refresh` 等 26 个工具。
+> 注册后重启对应 AI 客户端（或执行其 MCP 重载命令，如 Hermes 的 `/reload-mcp`、Claude Code 的 `/mcp`），即可看到 `server_exec`、`deploy_project`、`db_query`、`cdn_refresh` 等 29 个工具。
 
 ## <a id="manual-install"></a>手动安装（快速开始）
 
@@ -663,10 +663,13 @@ cloud-ops-mcp/
 ### deploy_project — 项目部署
 
 ```
-参数: server, projectPath, method(git-pull|upload|docker|script), branch, scriptCommand, buildCommand, restartCommand
+参数: server, projectPath, method(git-pull|upload|docker|script), branch, scriptCommand, buildCommand, restartCommand,
+      idempotent(默认true)
 示例: 将 /data/www/myapp 拉取最新代码并重启
 script 方式: method="script", scriptCommand="bash /tmp/deploy_backend.sh" —— 在 projectPath 下执行自定义部署脚本
            （适合「备份→停服→换包→启服」这类现成脚本化流程，执行超时 5 分钟）
+幂等（v1.4.1）: git-pull 时若本地 HEAD 已等于 origin/<branch>，直接跳过拉取/构建/重启，返回「已是最新版本」，
+              不会对服务做任何改动；远端分支不可读时明确报错而非盲目 reset。传 idempotent:false 可强制走完整流程。
 ```
 
 ### db_query — 数据库查询
@@ -682,6 +685,30 @@ script 方式: method="script", scriptCommand="bash /tmp/deploy_backend.sh" —�
 file_read:   读取远程文件内容（支持 tail 模式用于日志）
 file_write:  写入内容到远程文件（建议配合 sudo tee 使用）
 file_search: 用 grep 搜索文件内容
+```
+
+### server_scan — 只读环境探测（v1.4.1）
+
+```
+参数: server, listDatabases(可选, 是否列出 MySQL 现有库)
+用途: 部署/建库前先探测缺什么（OS、node/npm、docker/compose、mysql 及版本、内存磁盘、免密 sudo）
+安全: 纯只读，不修改任何东西
+```
+
+### db_provision — 幂等建库建用户（v1.4.1）
+
+```
+参数: server, databaseConfig(.env 中的配置名), dbName, dbUser, host(默认127.0.0.1), rotatePassword(默认false)
+安全: 库/账号已存在且密码匹配 → 跳过；用户已存在但密码不匹配 → 报错停下，需显式 rotatePassword:true 才重置
+      密码只从 .env 配置或 server 进程环境变量 CLOUDOPS_DB_PASSWORD 读，不作为工具参数（不进调用日志）
+```
+
+### upload_dir — 本机目录上传到服务器（v1.4.1）
+
+```
+参数: server, localDir(本机目录), remoteDir(远端绝对路径), exclude(可选), maxFiles(默认2000)
+用途: 闭环「本机开发/编译完 → 整体传上服务器 → deploy_project 上线」，走 SFTP、二进制安全
+安全: 默认排除 .env/node_modules/.git/dist（传 exclude 只会追加不会覆盖，敏感配置永不上传）；拒绝相对路径与 .. 逃逸
 ```
 
 ### cloud_list_instances — 云实例列表
@@ -750,6 +777,24 @@ file_search: 用 grep 搜索文件内容
 4. **用户手动操作时必须给「目标 + 流程」说明** —— 缺 API 能力的，由连接器产出标准步骤，由人去控制台执行。
 
 具体 playbook（含命令、控制台路径、已知坑）统一维护在 **`OPERATIONS.md`**。
+
+### 独立通用脚本（不依赖 AI 客户端也能跑）
+
+MCP 工具需要一个能调用工具的客户端（Harness）来驱动。为了让「人工只提供不可代劳的钥匙、其余全自动」在**没有 Harness** 时也成立，两条高频链路额外固化成可直接运行的脚本：
+
+```bash
+# 环境准备：探测 OS/node/docker/mysql → 缺什么装什么 → 幂等建库建用户
+npm run provision -- --server <名字> --plan                    # 只探测、出计划
+npm run provision -- --server <名字> --apply --components mysql \
+  --db-name app_db --db-user app_user --db-password-env DB_PW  # 实际执行
+
+# 部署：比对 HEAD → 拉取 → 构建 → 重启（代码已最新则整体跳过）
+npm run deploy -- --server <名字> --project-path /data/www/app --plan
+npm run deploy -- --server <名字> --project-path /data/www/app --apply \
+  --method git-pull --branch main
+```
+
+两者共同约定：默认 `--plan` 只探测不写；`--json` 输出结构化结果供编排层决策；每个动作都有「已存在」判据，符合预期即 `skipped`；**「存在但状态不符」绝不擅自改**（标记 `needsDecision`，退出码 2，须显式加开关如 `--rotate-password`）；退出码 `0` 达成／`2` 待决策／`3` 失败；密码只从环境变量读，不进命令行。幂等矩阵与实测证据见 `docs/designs/.../20261202-feat-wizard-lifecycle` 与部署运维 SOP。
 
 ## <a id="privacy"></a>安全与隐私承诺
 

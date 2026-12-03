@@ -1,6 +1,6 @@
 {
   "name": "cloud-ops-mcp",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "CloudOps MCP Server — 统一云运维 MCP 服务器，同时支持阿里云和腾讯云",
   "type": "module",
   "main": "src/index.ts",
@@ -14,7 +14,9 @@
     "check": "tsx --eval \"console.log('TS source valid - running with tsx')\"",
     "config": "node src/config-wizard/start.cjs",
     "clean": "node src/config-wizard/cleanup.cjs",
-    "test:driver": "node src/config-wizard/browser/selftest.cjs"
+    "test:driver": "node src/config-wizard/browser/selftest.cjs",
+    "provision": "tsx scripts/provision.ts",
+    "deploy": "tsx scripts/deploy.ts"
   },
   "keywords": [
     "mcp",

@@ -56,6 +56,11 @@ export function registerDeployTools(server: McpServer): number {
         .optional()
         .default(false)
         .describe("跳过重启步骤"),
+      idempotent: z
+        .boolean()
+        .optional()
+        .default(true)
+        .describe("幂等部署（默认 true）：git-pull 时若本地 HEAD 已等于 origin/<branch>，跳过拉取/构建/重启，避免无变化也重启服务。传 false 可强制走完整流程"),
     },
     async ({
       server: serverName,
@@ -67,6 +72,7 @@ export function registerDeployTools(server: McpServer): number {
       restartCommand,
       skipBuild,
       skipRestart,
+      idempotent,
     }): Promise<ToolResult> => {
       try {
         const deployConfig = getDeployConfig();
@@ -93,10 +99,39 @@ export function registerDeployTools(server: McpServer): number {
         // Step 1: Get current version
         steps.push("获取当前版本");
         const currentHash = await sshExec(serverName, `cd ${projectPath} && git rev-parse --short HEAD 2>/dev/null || echo "N/A"`);
-        stepResults.push(`当前版本: \`${currentHash.stdout || "N/A"}\``);
+        const localHead = (currentHash.stdout || "N/A").trim();
+        stepResults.push(`当前版本: \`${localHead}\``);
 
         // Step 2: Deploy by method
         if (method === "git-pull") {
+          // 幂等判据：先比对本地 HEAD 与远端目标分支，无更新则整段跳过
+          if (idempotent) {
+            const remote = await sshExec(
+              serverName,
+              `cd ${projectPath} && git ls-remote origin refs/heads/${branch} 2>/dev/null | awk '{print substr($1,1,7)}'`
+            );
+            const remoteHead = (remote.stdout || "").trim().split("\n")[0] || "";
+            if (!remoteHead) {
+              return {
+                content: [{ type: "text", text: `## 部署失败\n\n无法读取远端分支 \`origin/${branch}\`，请检查分支名与 origin 配置（避免误 reset）。` }],
+                isError: true,
+              };
+            }
+            if (localHead === remoteHead) {
+              // 已是目标版本：不 fetch、不 reset、不 build、不 restart
+              const text = [
+                `## 已是最新版本（幂等跳过）`,
+                "",
+                `**服务器**: ${serverName}  **项目**: ${projectPath}`,
+                `**版本**: \`${localHead}\` = \`origin/${branch}\``,
+                "",
+                "代码无更新，已跳过拉取、构建与重启（本次未对服务做任何改动）。",
+                "如需强制走完整流程，传 `idempotent: false`。",
+              ].join("\n");
+              logger.info(`deploy_project [${serverName}]: up-to-date ${localHead}, skipped`);
+              return { content: [{ type: "text", text }] };
+            }
+          }
           steps.push(`Git 拉取 (${branch})`);
           const fetch = await sshExec(serverName, `cd ${projectPath} && git fetch origin ${branch}`);
           const pull = await sshExec(serverName, `cd ${projectPath} && git reset --hard origin/${branch}`);
