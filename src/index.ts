@@ -20,6 +20,7 @@ import { registerDatabaseTools } from "./tools/database.js";
 import { registerFileTools } from "./tools/file.js";
 import { registerCloudTools } from "./tools/cloud.js";
 import { registerDnsCdnTools } from "./tools/dnscdn.js";
+import { registerSslTools } from "./tools/ssl.js";
 import { registerCosTools } from "./tools/cos.js";
 import { registerProvisionTools } from "./tools/provision.js";
 import { registerTransferTools } from "./tools/transfer.js";
@@ -31,7 +32,7 @@ import { logger } from "./utils/logger.js";
 // === 创建 MCP Server 实例 ===
 const server = new McpServer({
   name: "cloud-ops-mcp",
-  version: "1.5.0",
+  version: "1.6.0",
 });
 
 // === 启动信息 ===
@@ -55,6 +56,7 @@ const toolCount =
   registerDatabaseTools(server) +
   registerCloudTools(server) +
   registerDnsCdnTools(server) +
+  registerSslTools(server) +
   registerCosTools(server) +
   registerProvisionTools(server) +
   registerTransferTools(server) +

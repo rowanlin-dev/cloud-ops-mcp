@@ -213,3 +213,87 @@ export async function taskStatus(
   }
 }
 
+/** CDN 域名 HTTPS 配置 */
+export interface CdnHttpsInfo {
+  domain: string;
+  status: string;
+  httpsSwitch: string;
+  certId: string;
+  certName: string;
+  expireTime: string;
+  deployTime: string;
+  forceRedirectSwitch: string;
+  redirectStatusCode: number;
+}
+
+/**
+ * 查询 CDN 域名的 HTTPS / 证书绑定配置（DescribeDomainsConfig）
+ * @param domains 可选，限定查询的域名；不传则查询全部加速域名
+ */
+export async function describeDomainHttps(domains?: string[]): Promise<CdnHttpsInfo[]> {
+  const client = (await initCdnClient()) as {
+    DescribeDomainsConfig(params: unknown): Promise<{
+      Domains?: Array<{
+        Domain?: string;
+        Status?: string;
+        Https?: {
+          Switch?: string;
+          CertInfo?: {
+            CertId?: string;
+            CertName?: string;
+            ExpireTime?: string;
+            DeployTime?: string;
+          };
+        };
+        ForceRedirect?: { Switch?: string; RedirectStatusCode?: number };
+      }>;
+    }>;
+  };
+
+  try {
+    const params: Record<string, unknown> = { Offset: 0, Limit: 100 };
+    if (domains && domains.length > 0) {
+      params.Filters = [{ Name: "domain", Value: domains }];
+    }
+    const response = await client.DescribeDomainsConfig(params);
+    return (response.Domains || []).map((d) => ({
+      domain: d.Domain || "",
+      status: d.Status || "",
+      httpsSwitch: d.Https?.Switch || "off",
+      certId: d.Https?.CertInfo?.CertId || "",
+      certName: d.Https?.CertInfo?.CertName || "",
+      expireTime: d.Https?.CertInfo?.ExpireTime || "",
+      deployTime: d.Https?.CertInfo?.DeployTime || "",
+      forceRedirectSwitch: d.ForceRedirect?.Switch || "off",
+      redirectStatusCode: d.ForceRedirect?.RedirectStatusCode || 0,
+    }));
+  } catch (err) {
+    const e = err as TcError;
+    throw new Error(`Failed to describe CDN domain HTTPS: ${e.message}`);
+  }
+}
+
+/**
+ * 把指定证书绑定到 CDN 域名的 HTTPS 配置（UpdateDomainConfig）
+ * 会同时把 HTTPS 开关置为 on；不改变其它配置项。
+ */
+export async function bindCertificate(domain: string, certId: string): Promise<{ requestId: string }> {
+  const client = (await initCdnClient()) as {
+    UpdateDomainConfig(params: unknown): Promise<{ RequestId?: string }>;
+  };
+
+  try {
+    const response = await client.UpdateDomainConfig({
+      Domain: domain,
+      Https: {
+        Switch: "on",
+        CertInfo: { CertId: certId },
+      },
+    });
+    return { requestId: response.RequestId || "" };
+  } catch (err) {
+    const e = err as TcError;
+    throw new Error(`Failed to bind certificate to CDN domain: ${e.message}`);
+  }
+}
+
