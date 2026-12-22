@@ -1,5 +1,25 @@
 # 更新记录
 
+## [1.6.0] - 2026-12-22
+
+### 新增
+
+- **4 个 SSL 证书 / CDN 证书绑定工具**（工具总数 32 → 36）：
+  - `ssl_list_certificates`：列出腾讯云 SSL 证书（ID / 域名 / SAN / 状态 / 有效期 / 剩余天数 / 别名），支持域名、SAN、别名、证书 ID 关键词过滤；已过期标 ❌、30 天内到期标 ⚠️。
+  - `cdn_https_status`：查 CDN 域名 HTTPS 配置与证书绑定（开关、证书ID/证书名/过期时间/强制跳转），不传域名查全部；过期证书会标出。
+  - `ssl_apply_free_certificate`：申请 TrustAsia C1 DV Free 免费证书（DNS_AUTO 自动验证并自动删验证记录，3 个月）；默认 `dryRun=true` 只预演，`dryRun=false` 才真正申请。
+  - `cdn_bind_certificate`：把指定证书绑定到 CDN 域名 HTTPS 配置（`UpdateDomainConfig`，HTTPS 开关置 on）；默认 `dryRun=true` 只预演。
+- 客户端：新增 `src/clients/ssl.ts`（`ssl.v20191205`）；`src/clients/cdn.ts` 增补 `describeDomainHttps` / `bindCertificate`。
+
+### 背景
+
+2026-12-22 线上 `www.example.com` 证书过期——该域走 CDN、绑的是 SSL 证书里那张 TrustAsia 免费证书（标了自动续费也未续），裸域走源站 Let's Encrypt 正常。处置靠临时脚本完成，遂将「查证书 → 查 CDN HTTPS → 申请 → 绑定」沉淀为 MCP 工具。
+
+### 验证
+
+- MCP stdio 冒烟：`initialize` → v1.6.0，`tools/list` = 36；`ssl_list_certificates(keyword=example)`、`cdn_https_status(domains=["www.example.com"])` 返回真实数据（证书 `<NEW_CERT_ID>`，有效期至 2027-03-22）；两个写工具默认 dryRun 返回预演、未发写请求。
+- 申请与绑定真实写路径由 2026-12-22 当日同 API 实测验证（证书 `<NEW_CERT_ID>` 签发 + www/裸域绑定 + HTTPS 200）。
+
 ## [1.5.0] - 2026-12-03
 
 ### 新增

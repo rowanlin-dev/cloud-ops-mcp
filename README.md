@@ -6,15 +6,15 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A5%2018-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-Model%20Context%20Protocol-6f42c1)](https://modelcontextprotocol.io/)
-![Tools](https://img.shields.io/badge/tools-32-ff6b35)
+![Tools](https://img.shields.io/badge/tools-36-ff6b35)
 [![Alibaba Cloud](https://img.shields.io/badge/Alibaba%20Cloud-ECS%20%2B%20SWAS-ff6a00)](https://www.aliyun.com/)
 [![Tencent Cloud](https://img.shields.io/badge/Tencent%20Cloud-CVM%20%2B%20Lighthouse-0052d9)](https://cloud.tencent.com/)
 [![GitHub stars](https://img.shields.io/github/stars/rowanlin-dev/cloud-ops-mcp?style=social)](https://github.com/rowanlin-dev/cloud-ops-mcp/stargazers)
 [![Last commit](https://img.shields.io/github/last-commit/rowanlin-dev/cloud-ops-mcp)](https://github.com/rowanlin-dev/cloud-ops-mcp/commits/main)
 
-> **一个 MCP Server，同时管理阿里云 + 腾讯云**：SSH 远程执行、项目部署、MySQL 查询、远程文件、ECS/SWAS/CVM/Lighthouse 实例、DNSPod 解析、CDN 刷新 —— **32 个工具**，注册一次，Claude Code / Cursor / Cline / WorkBuddy 等任意 MCP 客户端通用。
+> **一个 MCP Server，同时管理阿里云 + 腾讯云**：SSH 远程执行、项目部署、MySQL 查询、远程文件、ECS/SWAS/CVM/Lighthouse 实例、DNSPod 解析、CDN 刷新 —— **36 个工具**，注册一次，Claude Code / Cursor / Cline / WorkBuddy 等任意 MCP 客户端通用。
 >
-> **One MCP server for both Alibaba Cloud and Tencent Cloud.** 32 tools covering SSH execution, project deployment, MySQL provisioning, remote files, instance inventory (ECS / SWAS / CVM / Lighthouse), DNSPod and CDN — register once, works with any MCP-compatible client.
+> **One MCP server for both Alibaba Cloud and Tencent Cloud.** 36 tools covering SSH execution, project deployment, MySQL provisioning, remote files, instance inventory (ECS / SWAS / CVM / Lighthouse), DNSPod and CDN — register once, works with any MCP-compatible client.
 
 ---
 
@@ -24,7 +24,7 @@ CloudOps MCP Server is a [Model Context Protocol](https://modelcontextprotocol.i
 
 Instead of you copying console instructions back and forth, you say *"check disk usage on my Guangzhou server"* or *"deploy the latest commit to prod and purge the CDN"*, and the agent executes it over **SSH** and the **cloud APIs**.
 
-**32 tools across nine domains:**
+**36 tools across ten domains:**
 
 | Domain | What the agent can do |
 |--------|----------------------|
@@ -36,6 +36,7 @@ Instead of you copying console instructions back and forth, you say *"check disk
 | **Cloud** | inventory Alibaba Cloud **ECS + SWAS** and Tencent Cloud **CVM + Lighthouse**, multi-region |
 | **COS** | Tencent Cloud COS bucket ACL / policy inspection and public-read check |
 | **DNS & CDN** | DNSPod record CRUD, CDN domain list, cache purge, purge task polling |
+| **SSL & HTTPS** | list SSL certificates, check CDN HTTPS certificate binding, apply a free DV certificate, bind a certificate to a CDN domain (writes dry-run by default) |
 | **Credentials** | audit credential exposure, revoke SSH public keys on servers, whitelist-purge local secrets (dry-run by default) |
 
 **Quick start (English):**
@@ -71,7 +72,7 @@ AI 已经会写代码、会查文档，但一到「把东西真正跑到服务�
 |------|:--------:|:--------:|:------------:|:----------------:|
 | AI 能直接执行并回读结果 | ❌ 需人工搬运 | ❌ | ✅ | ✅ |
 | 跨云（阿里云 + 腾讯云）统一 | ⚠️ 心智切换 | ❌ 两套控制台 | ❌ 各管自家 | ✅ 一个连接器 |
-| SSH / 部署 / MySQL / 远程文件 | ✅ 手写命令 | ⚠️ 部分 | ❌ 多为只读运维 API | ✅ 32 个工具覆盖 |
+| SSH / 部署 / MySQL / 远程文件 | ✅ 手写命令 | ⚠️ 部分 | ❌ 多为只读运维 API | ✅ 36 个工具覆盖 |
 | DNS 解析 + CDN 刷新 | ❌ 得进控制台 | ✅ 手动 | ⚠️ 覆盖不一 | ✅ 工具化，不开控制台 |
 | 轻量应用服务器（SWAS / Lighthouse） | ✅ | ✅ | ⚠️ 覆盖不一 | ✅ 与 ECS / CVM 一并支持 |
 | 危险命令拦截 + 审计日志 | ❌ | — | 视实现 | ✅ 内置 |
@@ -81,7 +82,7 @@ AI 已经会写代码、会查文档，但一到「把东西真正跑到服务�
 
 ### <a id="demo"></a>一次真实会话长什么样
 
-不列功能清单，直接看 AI 拿到这 32 个工具后**实际会做什么**：
+不列功能清单，直接看 AI 拿到这 36 个工具后**实际会做什么**：
 
 ```text
 你：把 dev 分支最新代码部署到广州那台轻量服务器，然后刷新 CDN
@@ -134,7 +135,7 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 
 - [English TL;DR](#english) · [为什么需要它](#why) · [对比替代方案](#compare) · [真实会话示例](#demo) · [支持的客户端](#clients)
 - [版本](#版本) · [文档导航](#文档导航)
-- [工具总览（32 个）](#tools)
+- [工具总览（36 个）](#tools)
 - [一键安装（复制粘贴给 AI）](#quick-install)
 - [手动安装](#manual-install) · [配置向导](#wizard)
 - [四种配置状态](#wizard-states) · [在其他设备上使用](#portability) · [离开设备前清除本机数据](#cleanup)
@@ -160,7 +161,7 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 
 ---
 
-## <a id="tools"></a>工具总览（32 个）
+## <a id="tools"></a>工具总览（36 个）
 
 | 模块 | 工具 | 说明 |
 |------|------|------|
@@ -173,22 +174,23 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 | 云平台 | `cloud_list_instances`, `cloud_instance_info` | 阿里云 ECS + SWAS(轻量) + 腾讯云 CVM + **Lighthouse(轻量)** |
 | COS | `cos_get_bucket_acl`, `cos_get_bucket_policy`, `cos_set_bucket_private`, `cos_check_public_read` | 腾讯云 COS 存储桶 ACL/策略读取、**一键改私有**、公网读检查 |
 | DNS/CDN | `dns_list_domains`, `dns_list_records`, `dns_create_record`, `dns_delete_record`, `cdn_list_domains`, `cdn_refresh`, `cdn_task_status` | 腾讯云 DNSPod 解析 + CDN 加速域名/缓存刷新/**刷新任务进度查询** |
+| SSL 证书 | `ssl_list_certificates`, `cdn_https_status`, `ssl_apply_free_certificate`, `cdn_bind_certificate` | 腾讯云 SSL 证书列表（含过期标记）/**免费证书申请**/CDN 域名 HTTPS 证书状态与绑定（写操作默认 dryRun） |
 | 凭据治理 | `credential_audit`, `server_revoke_key`, `local_credentials_purge` | **换机/离职前的凭据审计、服务器公钥摘除、本机白名单清理**（写操作默认 dryRun，清理需二次确认） |
 
 ## <a id="quick-install"></a>一键安装（复制粘贴给 AI）⭐ 推荐
 
-> 仓库已公开，任何支持第三方 MCP 的 AI 工具都能直接克隆使用。**把下面这段话原样复制给你的 AI 助手**，它会自己完成：克隆 → 读文档 → 安装依赖 → 配置 → 注册连接器 → 验证 32 个工具。适配 WorkBuddy、Hermes Agent、Claude Code、Codex CLI 等主流 Agent。**比手动安装更快，优先使用。**
+> 仓库已公开，任何支持第三方 MCP 的 AI 工具都能直接克隆使用。**把下面这段话原样复制给你的 AI 助手**，它会自己完成：克隆 → 读文档 → 安装依赖 → 配置 → 注册连接器 → 验证 36 个工具。适配 WorkBuddy、Hermes Agent、Claude Code、Codex CLI 等主流 Agent。**比手动安装更快，优先使用。**
 
 ```text
 请帮我安装并学会使用 CloudOps MCP Server（统一云运维 MCP 连接器，GitHub: https://github.com/rowanlin-dev/cloud-ops-mcp）。
 
 步骤：
 1. 克隆仓库：git clone https://github.com/rowanlin-dev/cloud-ops-mcp.git && cd cloud-ops-mcp
-2. 通读仓库内 README.md 与 OPERATIONS.md，掌握 32 个工具（server_exec / deploy_project / db_query / file_list / cloud_list_instances / dns_list_domains / cdn_refresh / cdn_task_status 等）的能力与用法
+2. 通读仓库内 README.md 与 OPERATIONS.md，掌握 36 个工具（server_exec / deploy_project / db_query / file_list / cloud_list_instances / dns_list_domains / cdn_refresh / cdn_task_status 等）的能力与用法
 3. 安装依赖：npm install
 4. 初始化配置：cp .env.example .env，然后引导我填写最小配置（至少一台 SSH 服务器：host / username / privateKey 或 password；云 AK、数据库等用到再填）
 5. 按下方「各客户端注册方式」把我注册为 MCP 连接器
-6. 验证：重启后应能列出 32 个工具，用 server_info 或 server_exec 测试连通
+6. 验证：重启后应能列出 36 个工具，用 server_info 或 server_exec 测试连通
 
 注意：.env 含云密钥、SSH 私钥路径等敏感信息，绝不可提交到 git（.gitignore 已排除）。
 ```
@@ -249,7 +251,7 @@ mcp_servers:
 
 **Cherry Studio**（图形界面）：设置 → MCP 服务器 → 添加 → 类型选 `STDIO`，命令填 `npx`，参数填 `tsx <路径>/cloud-ops-mcp/src/index.ts`。
 
-> 注册后重启对应 AI 客户端（或执行其 MCP 重载命令，如 Hermes 的 `/reload-mcp`、Claude Code 的 `/mcp`），即可看到 `server_exec`、`deploy_project`、`db_query`、`cdn_refresh` 等 32 个工具。
+> 注册后重启对应 AI 客户端（或执行其 MCP 重载命令，如 Hermes 的 `/reload-mcp`、Claude Code 的 `/mcp`），即可看到 `server_exec`、`deploy_project`、`db_query`、`cdn_refresh` 等 36 个工具。
 
 ## <a id="manual-install"></a>手动安装（快速开始）
 
@@ -607,8 +609,9 @@ CloudOps MCP Server (TypeScript + tsx)
   ├─ cloud        → 阿里云 ECS+SWAS / 腾讯云 CVM+Lighthouse
   ├─ cos          → COS 桶 ACL/策略 / 公网读检查
   ├─ dnscdn       → DNSPod 解析 / CDN 刷新与任务查询
+  ├─ ssl          → SSL 证书列表/申请 / CDN HTTPS 证书状态与绑定
   └─ credentials  → 凭据审计 / 服务器公钥摘除 / 本机清理
-                                          ← 共 32 个工具
+                                          ← 共 36 个工具
                     目标云平台：Alibaba Cloud / Tencent Cloud
 
 浏览器驱动层（可选）── playwright / cdp / webbridge，兜底无公开 API 的控制台操作
@@ -779,6 +782,18 @@ file_search: 用 grep 搜索文件内容
 示例: cdn_task_status(taskId="<TASK_ID>") —— 查询任务是否 done/process/fail
 用途: 刷新后轮询任务状态，替代「等 60 秒盲查 CDN」；留空可查最近记录
 ```
+
+### ssl_list_certificates / cdn_https_status / ssl_apply_free_certificate / cdn_bind_certificate — SSL 证书与 CDN 证书绑定（v1.6.0 新增）
+
+```
+ssl_list_certificates(keyword?)                         # SSL 证书列表（ID/域名/SAN/状态/有效期/剩余天数/别名），过期与 30 天内到期会标出
+cdn_https_status(domains?)                              # CDN 域名 HTTPS 证书状态（HTTPS 开关/证书ID/过期时间/强制跳转），不传 domains 查全部
+ssl_apply_free_certificate(domain, alias?, dryRun?)     # 申请 TrustAsia DV Free（DNS_AUTO，3 个月）；默认 dryRun=true 只预演，dryRun=false 才申请
+cdn_bind_certificate(domain, certId, dryRun?)           # 把证书绑到 CDN 域名 HTTPS；默认 dryRun=true 只预演，dryRun=false 才绑定
+```
+
+> 典型场景（CDN 证书过期）：`cdn_https_status` 定位过期域名 → `ssl_apply_free_certificate(..., dryRun=false)` 申请（DNS_AUTO 需域名在腾讯云 DNSPod 且同账号）→ `ssl_list_certificates(keyword=域名)` 等签发 → `cdn_bind_certificate(..., dryRun=false)` 绑定 → `cdn_https_status` 复查。
+> 注意：同一域名若裸域走源站（Let's Encrypt/自管证书）、www 走 CDN，这是两套证书来源；本工具只处理 CDN 侧绑定的证书。
 
 > 更多「目标 + 流程」式手动操作说明（获取密钥、上传 SSH 公钥、建立 NOPASSWD sudo、CDN 改主源站等），参见 **`OPERATIONS.md`**。
 

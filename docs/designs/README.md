@@ -19,6 +19,7 @@
 | T-09 | 配置向导生命周期与跨设备可移植性：四状态、超时可复活、防误删、清除本机数据（v1.4.0） | feat | ✅ 完成 | 2026-12-02 | [20261202-feat-wizard-lifecycle](./feature-designs/20261202-feat-wizard-lifecycle/) |
 | T-10 | 幂等判据下沉 MCP 工具 + 本机开发→上传→部署上线闭环（v1.4.1） | feat | ✅ 完成 | 2026-12-03 | [20261203-feat-idempotent-deploy](./feature-designs/20261203-feat-idempotent-deploy/) |
 | T-11 | 云凭据治理：暴露面审计、服务器公钥摘除、本机白名单清理（v1.5.0） | feat | ✅ 完成 | 2026-12-03 | [20261203-feat-credential-governance](./feature-designs/20261203-feat-credential-governance/) |
+| T-12 | SSL 证书管理与 CDN 证书绑定工具（v1.6.0） | feat | ✅ 完成 | 2026-12-22 | [20261222-feat-ssl-cert](./feature-designs/20261222-feat-ssl-cert/) |
 
 状态图例：✅ 完成 / 🔄 进行中 / ⏳ 待办 / 🔍 评审中 / ⛔ 阻塞
 
@@ -34,6 +35,7 @@
 
 | 20261203-feat-idempotent-deploy | v1.4.1：需求方澄清「脚本」= MCP 可用的高准确度工具（非脱离 MCP），纠正上一轮口径偏差。新增 `server_scan`（只读探测）、`db_provision`（幂等建库建用户，密码不符停等、显式 rotate 才改、密码不进参数）、`upload_dir`（本机目录 SFTP 整体上传，.env 默认排除且 exclude 只追加），`deploy_project` 加 `idempotent`（HEAD 已最新整段跳过、远端分支不可读报错而非误 reset）；新增独立脚本 `scripts/provision.ts`/`scripts/deploy.ts`；修配置向导计数徽章恒 0 bug（浏览器实测显示①）。实测：db_provision 四分支、deploy 幂等闭环、server_scan 只读、upload_dir 上传与安全排除全通过；MCP tools/list=29、version=1.4.1。过程中修 5 个真实缺陷（反引号命令替换/HEAD 正则/分支误判/sftpMkdirP 错误码/exclude 覆盖默认）。两次提交推送完毕（006296c/f7e65c6）。测试机 `tencent-test-20261202` 已销毁（三重校验 + 需方确认 + 只读复核），长期轻量服务器保留。 |
 | 20261203-feat-credential-governance | v1.5.0：把「换机/离职前的凭据收回」内化为 MCP 能力。新增 `credential_audit`（只读审计本机密钥/私钥/临时备份/浏览器登录态 + 服务器公钥指纹匹配）、`server_revoke_key`（按指纹幂等摘除 authorized_keys 公钥，默认 dryRun、自动备份、执行后校验）、`local_credentials_purge`（固定白名单清理，dryRun + `confirm:"PURGE"` 二次确认）。实测首次审计即发现临时目录 176 MB 历史测试沙箱含 27 个带真实密钥的文件，补齐目录型残留覆盖。实测：审计准确、测试公钥真实摘除并幂等复跑、92 项预演零删除、临时残留真实清理后复查为 0；tools/list=32。配套 SOP `08-分支-云凭据清理与换机下线SOP.md`，接入 00 索引与 01 主线 S7 收尾。 |
+| 20261222-feat-ssl-cert | v1.6.0：新增 4 个 SSL/CDN 证书工具（工具数 32→36）：`ssl_list_certificates`（证书列表+过期标记）、`cdn_https_status`（CDN HTTPS 绑定状态）、`ssl_apply_free_certificate`（TrustAsia DV Free，DNS_AUTO，默认 dryRun）、`cdn_bind_certificate`（绑定证书到 CDN 域名，默认 dryRun）。起因：2026-12-22 www.example.com 的 CDN 证书过期（自动续费未生效），裸域走源站 Let's Encrypt 正常；临时脚本沉淀为正式工具。实测 tools/list=36、只读工具返回真实证书、写工具默认 dryRun 无副作用。 |
 
 ## 待办优先级建议
 
