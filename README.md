@@ -127,7 +127,7 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 
 > 具体配置片段见下方 [各客户端注册方式](#各客户端注册方式)。
 
-> Windows 路径示例：`E:/dev/cloud-ops-mcp/src/index.ts`；Linux / macOS：`/home/user/cloud-ops-mcp/src/index.ts`。`.env` 按**源码路径**自动加载，与启动目录无关。
+> Windows 路径示例：`<项目根>/src/index.ts`；Linux / macOS：`/home/user/cloud-ops-mcp/src/index.ts`。`.env` 按**源码路径**自动加载，与启动目录无关。
 
 ---
 
@@ -197,7 +197,7 @@ AI：已上线。本次包含 3 个 commit，其中 1 个改了首页 HTML，缓
 
 ### 各客户端注册方式
 
-把下面的 `<路径>` 换成你的实际克隆路径（如 `E:/WorkSpace/cloud-ops-mcp`、`/home/user/cloud-ops-mcp`）。
+把下面的 `<路径>` 换成你的实际克隆路径（如 `<项目根>`、`/home/user/cloud-ops-mcp`）。
 `.env` 按**源码路径**自动加载（不依赖进程启动目录），因此以下注册方式均无需额外设置工作目录。
 
 **通用片段**（除 Codex / Claude Code / Cherry Studio 外的客户端都是这个结构，只是外层键名不同）：
@@ -899,6 +899,7 @@ npm run deploy -- --server <名字> --project-path /data/www/app --apply \
 ## <a id="contributing"></a>贡献
 
 - **报 Bug / 提需求**：[新建 issue](https://github.com/rowanlin-dev/cloud-ops-mcp/issues/new/choose)，有结构化模板。
+- **在线反馈表单**：[minipluto.cn/feedback](https://www.minipluto.cn/feedback/?p=cloud-ops)（无需 GitHub 账号；安全问题仍请走下方私密渠道）
 - **提 PR**：先看 [CONTRIBUTING.md](./.github/CONTRIBUTING.md)（分支命名、提交规范、加新工具 / 加新云平台的步骤）。
 - **报安全问题**：请走私密渠道 <https://github.com/rowanlin-dev/cloud-ops-mcp/security/advisories/new>，**不要开 public issue**。详见 [SECURITY.md](./.github/SECURITY.md)。
 - 设计文档（`docs/designs/`）先于代码，是本项目的约定；小改动无需遵守，PR 里说明即可。
